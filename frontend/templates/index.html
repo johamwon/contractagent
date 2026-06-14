@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html class="light" lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>小契 · 合同管理台账</title>
+  <script src="/static/vendor/tailwind.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#004ac6", "primary-container": "#2563eb", "on-primary": "#ffffff",
+            "secondary": "#565e74", "secondary-container": "#dae2fd", "on-secondary-container": "#3f465c",
+            "background": "#f7f9fb", "surface": "#f7f9fb", "surface-bright": "#f7f9fb",
+            "surface-container-lowest": "#ffffff", "surface-container-low": "#f2f4f6",
+            "surface-container": "#eceef0", "surface-container-high": "#e6e8ea",
+            "on-surface": "#191c1e", "on-surface-variant": "#434655",
+            "outline": "#737686", "outline-variant": "#c3c6d7",
+            "inverse-surface": "#2d3133", "inverse-on-surface": "#eff1f3",
+            "surface-glass": "rgba(255,255,255,0.8)",
+            "success-green": "#10B981", "processing-blue": "#3B82F6",
+            "risk-high": "#DC2626", "risk-medium": "#F59E0B", "risk-low": "#64748B",
+            "error-red": "#EF4444", "error": "#ba1a1a"
+          },
+          borderRadius: { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" },
+          spacing: { "sidebar-width": "260px", "margin-desktop": "2rem", "gutter": "1.5rem", "container-max": "1440px" },
+          fontFamily: {
+            "sans": ['"PingFang SC"', '"Microsoft YaHei"', "-apple-system", '"Segoe UI"', "Roboto", "Inter", "system-ui", "sans-serif"]
+          }
+        }
+      }
+    }
+  </script>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="bg-background text-on-surface font-sans min-h-screen flex">
+
+  <!-- ===== 内联 SVG 图标精灵 ===== -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M13 2v7h7"/></symbol>
+    <symbol id="i-dashboard" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></symbol>
+    <symbol id="i-warning" viewBox="0 0 24 24"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></symbol>
+    <symbol id="i-error" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></symbol>
+    <symbol id="i-chev-left" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></symbol>
+    <symbol id="i-chev-right" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.9 5.6L19.5 10l-4.6 1.6L12 17l-1.9-5.4L5.5 10l5.6-1.4z"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/><line x1="12" y1="1.5" x2="12" y2="4.5"/><line x1="12" y1="19.5" x2="12" y2="22.5"/><line x1="1.5" y1="12" x2="4.5" y2="12"/><line x1="19.5" y1="12" x2="22.5" y2="12"/></symbol>
+    <symbol id="i-checkmark" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></symbol>
+  </defs></svg>
+
+  <!-- ===== 侧栏 ===== -->
+  <aside class="fixed left-0 h-screen w-sidebar-width bg-surface-container-lowest border-r border-outline-variant flex flex-col p-4 gap-y-2 z-40">
+    <div class="flex items-center gap-3 mb-6 px-1">
+      <div class="bot idle" id="bot" title="小契">
+        <svg viewBox="0 0 64 64" class="botsvg" aria-hidden="true">
+          <line class="ant" x1="32" y1="7" x2="32" y2="15"/>
+          <circle class="dot" cx="32" cy="5" r="3"/>
+          <rect class="ear" x="5" y="27" width="5" height="12" rx="2.5"/>
+          <rect class="ear" x="54" y="27" width="5" height="12" rx="2.5"/>
+          <rect class="head" x="11" y="15" width="42" height="37" rx="12"/>
+          <circle class="cheek" cx="19" cy="40" r="3"/>
+          <circle class="cheek" cx="45" cy="40" r="3"/>
+          <circle class="eye" cx="24" cy="31" r="4.2"/>
+          <circle class="eye" cx="40" cy="31" r="4.2"/>
+          <path class="mouth m-smile" d="M25 39 q7 6 14 0"/>
+          <path class="mouth m-flat" d="M26 41 h12"/>
+          <path class="mouth m-frown" d="M25 44 q7 -6 14 0"/>
+          <ellipse class="mouth m-think" cx="32" cy="41" rx="4.5" ry="3.5"/>
+        </svg>
+      </div>
+      <div>
+        <h1 class="text-lg font-bold text-primary leading-tight">小契 AI 助手</h1>
+        <p class="text-xs text-on-surface-variant" id="sideStatus">本地大模型加载中…</p>
+      </div>
+    </div>
+    <nav class="flex-1 space-y-1">
+      <a class="navlink tab active" data-view="contracts" href="javascript:void(0)">
+        <svg class="ic"><use href="#i-file"/></svg><span>合同管理</span>
+      </a>
+      <a class="navlink tab" data-view="reminders" href="javascript:void(0)">
+        <svg class="ic"><use href="#i-dashboard"/></svg><span>提醒看板</span>
+        <span id="navPending" class="navbadge" style="display:none"></span>
+      </a>
+      <a class="navlink tab" data-view="settings" href="javascript:void(0)">
+        <svg class="ic"><use href="#i-settings"/></svg><span>系统设置</span>
+      </a>
+    </nav>
+    <div class="mt-auto pt-4 border-t border-outline-variant space-y-1 text-xs text-on-surface-variant">
+      <div class="flex items-center gap-2 px-3 py-2"><svg class="ic"><use href="#i-cpu"/></svg><span id="sideModel">模型：—</span></div>
+      <div class="flex items-center gap-2 px-3 py-2"><svg class="ic"><use href="#i-activity"/></svg><span id="sideThreads">推理线程：—</span></div>
+    </div>
+  </aside>
+
+  <!-- ===== 主区 ===== -->
+  <main class="flex-1 ml-sidebar-width min-w-0 flex flex-col">
+    <!-- 顶栏：机器人说话气泡 + 状态 -->
+    <header class="sticky top-0 z-30 bg-surface-glass backdrop-blur-md border-b border-outline-variant h-16 flex items-center justify-between px-margin-desktop gap-4">
+      <div class="flex items-center gap-3 min-w-0">
+        <h2 class="text-lg font-bold text-on-surface whitespace-nowrap" id="pageTitle">合同管理</h2>
+        <div class="botspeech" id="botSpeech">你好，我是小契～</div>
+      </div>
+      <div class="flex items-center gap-3 shrink-0">
+        <span id="sysBadge" class="text-xs text-on-surface-variant bg-surface-container-low px-3 py-1.5 rounded-lg"></span>
+      </div>
+    </header>
+
+    <div class="p-margin-desktop flex flex-col gap-gutter max-w-container-max mx-auto w-full">
+
+      <!-- ============ 合同管理 ============ -->
+      <section id="view-contracts" class="view active flex flex-col gap-gutter">
+        <div id="overview" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3"></div>
+
+        <section class="flex flex-wrap items-center gap-3 bg-surface-container-lowest p-3 rounded-xl border border-outline-variant">
+          <label class="bg-primary text-white px-5 py-2.5 rounded-lg font-semibold flex items-center gap-2 hover:bg-primary-container transition-all active:scale-95 cursor-pointer">
+            <svg class="ic"><use href="#i-plus"/></svg><span>上传合同</span>
+            <input type="file" id="fileInput" accept=".pdf,.docx,.png,.jpg,.jpeg,.bmp,.tif,.tiff,.webp" multiple hidden>
+          </label>
+          <button id="folderImportBtn" class="border border-outline-variant text-on-surface-variant px-4 py-2.5 rounded-lg flex items-center gap-2 hover:bg-surface-container transition-all active:scale-95">
+            <svg class="ic"><use href="#i-folder"/></svg><span>导入文件夹</span>
+          </button>
+          <div class="relative flex-1 min-w-[200px]">
+            <svg class="ic absolute left-3 top-1/2 -translate-y-1/2 text-outline"><use href="#i-search"/></svg>
+            <input id="searchBox" type="search" placeholder="搜索合同名称 / 甲方 / 乙方 / 全文…"
+                   class="w-full pl-10 pr-4 py-2.5 bg-surface-container-low border border-transparent rounded-lg focus:ring-2 focus:ring-primary focus:bg-white transition-all text-sm">
+          </div>
+          <button id="semanticBtn" class="border border-outline-variant text-on-surface-variant px-3 py-2.5 rounded-lg flex items-center gap-2 hover:bg-surface-container transition-all" title="语义检索（跨合同）">
+            <svg class="ic"><use href="#i-spark"/></svg><span>语义</span>
+          </button>
+          <select id="filterStatus" class="bg-white border border-outline-variant rounded-lg text-sm py-2 px-3 cursor-pointer hover:border-primary">
+            <option value="">全部状态</option><option value="ready">就绪</option>
+            <option value="processing">处理中</option><option value="error">失败</option>
+          </select>
+          <select id="filterExpiry" class="bg-white border border-outline-variant rounded-lg text-sm py-2 px-3 cursor-pointer hover:border-primary">
+            <option value="">全部到期</option><option value="soon">30天内到期</option>
+            <option value="overdue">已逾期</option><option value="none">无到期日</option>
+          </select>
+          <select id="sortBy" class="bg-white border border-outline-variant rounded-lg text-sm py-2 px-3 cursor-pointer hover:border-primary">
+            <option value="created">按导入时间</option><option value="expiry">按到期日</option>
+            <option value="amount">按金额</option><option value="title">按名称</option>
+          </select>
+          <div class="seg ml-auto inline-flex rounded-lg overflow-hidden border border-outline-variant">
+            <button id="viewTable" class="seg-btn px-3 py-2 text-sm">台账</button>
+            <button id="viewCards" class="seg-btn px-3 py-2 text-sm">卡片</button>
+          </div>
+        </section>
+
+        <div id="uploadHint" class="text-sm text-on-surface-variant min-h-[18px]"></div>
+        <div id="ledgerTable"></div>
+        <div id="contractList" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3" style="display:none"></div>
+        <div id="semanticResults"></div>
+      </section>
+
+      <!-- ============ 合同详情（左Tab + 右文档高亮视图） ============ -->
+      <section id="view-detail" class="view">
+        <div id="detailHeader" class="mb-3"></div>
+        <div class="flex gap-gutter detail-split">
+          <!-- 左：Tab 面板 -->
+          <aside class="w-[40%] min-w-[340px] flex flex-col bg-surface-container-lowest rounded-xl border border-outline-variant overflow-hidden">
+            <nav class="flex border-b border-outline-variant px-2 pt-2 shrink-0">
+              <button class="dtab active" data-dtab="fields"><svg class="ic"><use href="#i-file"/></svg><span>字段抽取</span></button>
+              <button class="dtab" data-dtab="nodes"><svg class="ic"><use href="#i-calendar"/></svg><span>重要节点</span><span class="dtab-badge" id="nodesPendBadge" style="display:none"></span></button>
+              <button class="dtab" data-dtab="risks"><svg class="ic"><use href="#i-shield"/></svg><span>风险审查</span></button>
+              <button class="dtab" data-dtab="chat"><svg class="ic"><use href="#i-spark"/></svg><span>AI问答</span></button>
+            </nav>
+            <div class="flex-1 overflow-y-auto custom-scrollbar p-4">
+              <div class="dpane" id="dc-fields"><div id="fieldsBox" class="space-y-3"></div></div>
+              <div class="dpane hidden" id="dc-nodes"><div id="nodesBox"></div></div>
+              <div class="dpane hidden" id="dc-risks">
+                <div class="flex items-center gap-2 mb-3">
+                  <button id="reviewBtn" class="text-sm border border-primary text-primary px-3 py-1.5 rounded-lg hover:bg-primary hover:text-white transition-all flex items-center gap-1.5"><svg class="ic"><use href="#i-shield"/></svg>运行审查</button>
+                  <span class="text-xs text-on-surface-variant">规则查缺失 + AI 标注（约 2–3 分钟）</span>
+                </div>
+                <div id="reviewBox"></div>
+              </div>
+              <div class="dpane hidden h-full flex flex-col" id="dc-chat">
+                <div id="qaLog" class="flex-1 space-y-3 mb-3"></div>
+                <div class="relative shrink-0">
+                  <textarea id="qaInput" rows="2" placeholder="就这份合同提问，如：违约责任是什么？回车发送"
+                    class="w-full pl-3 pr-11 py-2.5 bg-surface-container-high border-none rounded-xl text-sm focus:ring-2 focus:ring-primary resize-none"></textarea>
+                  <button id="qaBtn" class="absolute right-2.5 bottom-2.5 text-primary hover:text-primary-container"><svg class="ic"><use href="#i-send"/></svg></button>
+                </div>
+              </div>
+            </div>
+          </aside>
+
+          <!-- 右：文档高亮视图 -->
+          <section class="flex-1 min-w-0 flex flex-col bg-surface-dim/40 rounded-xl border border-outline-variant overflow-hidden relative">
+            <div class="h-12 bg-white/80 border-b border-outline-variant flex items-center justify-between px-4 backdrop-blur-md shrink-0">
+              <div class="flex items-center gap-3 text-sm text-on-surface-variant">
+                <button id="backToList" class="flex items-center gap-1 text-primary hover:underline"><svg class="ic"><use href="#i-back"/></svg>返回</button>
+                <span class="h-4 w-px bg-outline-variant"></span>
+                <span id="docPageCount">— 页</span>
+              </div>
+              <div class="flex items-center gap-1">
+                <button id="docZoomOut" class="w-8 h-8 flex items-center justify-center hover:bg-surface-container rounded-md text-on-surface-variant" title="缩小"><svg class="ic"><use href="#i-minus"/></svg></button>
+                <span id="docZoom" class="text-xs font-bold px-1 w-10 text-center">100%</span>
+                <button id="docZoomIn" class="w-8 h-8 flex items-center justify-center hover:bg-surface-container rounded-md text-on-surface-variant" title="放大"><svg class="ic"><use href="#i-plus"/></svg></button>
+                <span class="h-4 w-px bg-outline-variant mx-1"></span>
+                <a id="docDownload" class="w-8 h-8 flex items-center justify-center hover:bg-surface-container rounded-md text-on-surface-variant" title="下载原件" href="#" target="_blank"><svg class="ic"><use href="#i-download"/></svg></a>
+              </div>
+            </div>
+            <div id="ocrBar" class="absolute top-12 left-0 h-1 bg-primary transition-all duration-700 z-10" style="width:0;opacity:0"></div>
+            <div id="docViewer" class="flex-1 overflow-y-auto custom-scrollbar p-6 flex flex-col items-center gap-6 scroll-smooth"></div>
+          </section>
+        </div>
+      </section>
+
+      <!-- ============ 提醒看板 ============ -->
+      <section id="view-reminders" class="view">
+        <div class="flex items-center gap-3 mb-4">
+          <h2 class="text-xl font-bold">提醒看板</h2>
+          <button id="scanBtn" class="border border-primary text-primary px-3 py-2 rounded-lg flex items-center gap-2 hover:bg-primary hover:text-white transition-all text-sm">
+            <svg class="ic"><use href="#i-bell"/></svg>立即扫描并推送</button>
+          <span id="scanResult" class="text-sm text-on-surface-variant"></span>
+        </div>
+        <div id="dashboard" class="flex flex-col gap-4"></div>
+      </section>
+
+      <!-- ============ 系统设置 ============ -->
+      <section id="view-settings" class="view flex flex-col gap-gutter">
+        <div class="bg-surface-container-lowest rounded-xl border border-outline-variant p-5">
+          <h3 class="font-bold mb-3 flex items-center gap-2"><svg class="ic text-primary"><use href="#i-cpu"/></svg>本地模型</h3>
+          <div id="modelBox"></div>
+        </div>
+        <div class="bg-surface-container-lowest rounded-xl border border-outline-variant p-5">
+          <h3 class="font-bold mb-3 flex items-center gap-2"><svg class="ic text-primary"><use href="#i-bell"/></svg>推送渠道（钉钉 / 飞书 / 企业微信）</h3>
+          <div id="channelsBox"></div>
+          <details class="mt-3">
+            <summary class="cursor-pointer text-primary text-sm">＋ 新增渠道</summary>
+            <div class="grid sm:grid-cols-2 gap-2 mt-3 max-w-xl">
+              <select id="chType" class="bg-white border border-outline-variant rounded-lg text-sm py-2 px-3">
+                <option value="dingtalk">钉钉</option><option value="feishu">飞书</option><option value="wecom">企业微信</option>
+              </select>
+              <input id="chName" placeholder="备注名，如：法务群" class="border border-outline-variant rounded-lg text-sm py-2 px-3">
+              <input id="chUrl" placeholder="群机器人 Webhook URL" class="border border-outline-variant rounded-lg text-sm py-2 px-3 sm:col-span-2">
+              <input id="chSecret" placeholder="加签密钥（钉钉/飞书可选）" class="border border-outline-variant rounded-lg text-sm py-2 px-3 sm:col-span-2">
+              <button id="chAdd" class="bg-primary text-white px-4 py-2 rounded-lg text-sm hover:bg-primary-container sm:col-span-2">保存渠道</button>
+            </div>
+          </details>
+        </div>
+        <div class="bg-surface-container-lowest rounded-xl border border-outline-variant p-5">
+          <h3 class="font-bold mb-3 flex items-center gap-2"><svg class="ic text-primary"><use href="#i-shield"/></svg>推送隐私（默认最小化，敏感字段不外发）</h3>
+          <div id="privacyBox"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- ===== 悬浮操作 ===== -->
+  <div class="fixed bottom-8 right-8 flex flex-col gap-3 z-40">
+    <button id="exportXlsxBtn" class="fab" title="导出 Excel"><svg class="ic"><use href="#i-grid"/></svg></button>
+    <button id="exportCsvBtn" class="fab" title="导出 CSV"><svg class="ic"><use href="#i-download"/></svg></button>
+    <button id="retryFailedBtn" class="fab fab-danger" title="重试失败任务"><svg class="ic"><use href="#i-refresh"/></svg></button>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

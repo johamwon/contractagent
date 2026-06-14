@@ -1,0 +1,136 @@
+/* 仅保留 Tailwind 不覆盖的自定义部分：机器人、图标、导航、悬浮按钮、原文框等。
+   布局/颜色主要由本地 Tailwind 接管。 */
+:root {
+  --primary: #2563eb;
+  --primary-dark: #004ac6;
+  --warn: #F59E0B;
+  --danger: #EF4444;
+  --ok: #10B981;
+  --muted: #434655;
+  --border: #c3c6d7;
+}
+
+/* 视图切换 */
+.view { display: none; }
+.view.active { display: block; }
+
+/* 内联 SVG 图标 */
+.ic { width: 1.15em; height: 1.15em; display: inline-block; vertical-align: middle;
+  stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* 侧栏导航 */
+.navlink { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px;
+  color: var(--muted); font-size: 14px; transition: .15s; }
+.navlink:hover { background: #eceef0; }
+.navlink.active { background: #dae2fd; color: #3f465c; font-weight: 600; }
+.navlink .ic { width: 20px; height: 20px; }
+.navbadge { margin-left: auto; background: var(--warn); color: #fff; font-size: 11px; font-weight: 700;
+  border-radius: 999px; padding: 1px 7px; }
+
+/* 视图切换段控件 */
+.seg-btn { background: #fff; color: var(--muted); border: none; cursor: pointer; }
+.seg-btn.active { background: var(--primary-dark); color: #fff; }
+
+/* 悬浮操作按钮 */
+.fab { width: 48px; height: 48px; border-radius: 999px; background: #fff; border: 1px solid var(--border);
+  box-shadow: 0 4px 14px rgba(0,0,0,.14); display: flex; align-items: center; justify-content: center;
+  color: var(--muted); cursor: pointer; transition: .15s; }
+.fab:hover { color: var(--primary); transform: translateY(-2px); }
+.fab .ic { width: 22px; height: 22px; }
+.fab-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.fab-danger:hover { color: #fff; background: #dc2626; }
+
+/* ===== 详情页：分栏 + Tab + 文档视图 ===== */
+.detail-split { height: calc(100vh - 196px); min-height: 520px; }
+.dtab { display: flex; align-items: center; gap: 6px; padding: 9px 12px; font-size: 13px;
+  color: var(--muted); border: none; border-bottom: 2px solid transparent; background: none; cursor: pointer; white-space: nowrap; }
+.dtab:hover { color: var(--primary); }
+.dtab.active { color: var(--primary-dark); border-bottom-color: var(--primary-dark); font-weight: 700; }
+.dtab .ic { width: 18px; height: 18px; }
+.dtab-badge { background: var(--warn); color: #fff; font-size: 10px; font-weight: 700; border-radius: 999px; padding: 0 5px; margin-left: 2px; }
+
+/* 文档页 */
+#docViewer { font-size: 14px; }
+.docpage { width: 100%; max-width: 760px; background: #fff; border-radius: 4px;
+  box-shadow: 0 4px 24px -2px rgba(0,0,0,.06), 0 2px 8px -1px rgba(0,0,0,.04); padding: 40px 48px; position: relative; }
+.docpage-no { position: absolute; top: 10px; right: 16px; font-size: 11px; color: #9aa0ab; }
+.docpage-body { white-space: pre-wrap; word-break: break-word; font-size: 1em; line-height: 1.9; color: #222; }
+.docmark { background: rgba(0,74,198,.12); border-bottom: 2px solid var(--primary); border-radius: 2px;
+  padding: 0 1px; cursor: pointer; transition: background .3s; }
+.docmark.flash { animation: flashpulse 1.3s ease; }
+@keyframes flashpulse { 0%,100% { background: rgba(0,74,198,.12); } 25%,75% { background: #ffe25a; } }
+mark { background: #fff3a0; padding: 1px 0; }
+
+/* 时间线 */
+.tl { position: relative; padding-left: 30px; }
+.tl::before { content: ""; position: absolute; left: 9px; top: 4px; bottom: 4px; width: 2px; background: var(--border); }
+.tl-item { position: relative; margin-bottom: 18px; }
+.tl-dot { position: absolute; left: -30px; top: 1px; width: 20px; height: 20px; border-radius: 50%;
+  border: 3px solid #fff; display: flex; align-items: center; justify-content: center; color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.tl-dot .ic { width: 11px; height: 11px; }
+
+/* 聊天气泡 */
+.chat-row { display: flex; gap: 8px; }
+.chat-row.me { justify-content: flex-end; }
+.chat-av { width: 30px; height: 30px; border-radius: 8px; background: var(--primary); display: flex;
+  align-items: center; justify-content: center; color: #fff; flex: none; }
+.chat-av .ic { width: 17px; height: 17px; }
+.chat-bub { background: #f2f4f6; padding: 8px 12px; border-radius: 14px; border-top-left-radius: 3px;
+  font-size: 13px; line-height: 1.65; max-width: 85%; white-space: pre-wrap; }
+.chat-row.me .chat-bub { background: var(--primary); color: #fff; border-radius: 14px; border-top-right-radius: 3px; }
+
+/* 到期着色（行内文本） */
+.d-overdue { color: var(--danger); font-weight: 600; }
+.d-soon { color: var(--warn); font-weight: 600; }
+
+.spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid #cfd6df;
+  border-top-color: var(--primary); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
+.custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+.custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+.custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+/* ===== 机器人助手 小契 ===== */
+.bot { width: 44px; height: 44px; flex: none; }
+.botsvg { width: 100%; height: 100%; overflow: visible; transform-origin: center; }
+.botsvg * { transform-box: fill-box; transform-origin: center; }
+.head { fill: var(--primary); }
+.ear { fill: var(--primary-dark); }
+.ant { stroke: var(--primary-dark); stroke-width: 2.4; stroke-linecap: round; }
+.dot { fill: var(--warn); }
+.eye { fill: #fff; }
+.cheek { fill: #ff8fa3; opacity: 0; }
+.mouth { display: none; fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; }
+
+.bot.idle .m-smile, .bot.happy .m-smile { display: block; }
+.bot.thinking .m-think { display: block; fill: #fff; stroke: none; }
+.bot.sad .m-frown { display: block; }
+
+.bot.idle { animation: bob 3.6s ease-in-out infinite; }
+.bot.idle .eye { animation: blink 4.2s infinite; }
+.bot.idle .dot { animation: pulse 2.4s infinite; }
+.bot.idle .cheek { opacity: .3; }
+.bot.thinking .eye { animation: look 1.3s infinite ease-in-out; }
+.bot.thinking .dot { animation: pulse .7s infinite; fill: #ff5d5d; }
+.bot.happy { animation: hop .55s ease; }
+.bot.happy .eye { transform: scaleY(.55); }
+.bot.happy .cheek { opacity: .85; }
+.bot.sad .eye { transform: translateY(2px); }
+.bot.sad .dot { opacity: .4; }
+
+@keyframes bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@keyframes hop { 0%,100% { transform: translateY(0); } 30% { transform: translateY(-7px); } 60% { transform: translateY(0); } }
+@keyframes blink { 0%,92%,100% { transform: scaleY(1); } 96% { transform: scaleY(.1); } }
+@keyframes look { 0%,100% { transform: translateX(-1.5px); } 50% { transform: translateX(2px); } }
+@keyframes pulse { 0%,100% { opacity: .5; transform: scale(.9); } 50% { opacity: 1; transform: scale(1.25); } }
+
+/* 顶栏说话气泡 */
+.botspeech { font-size: 13px; color: #3a4150; background: #eef4fb; border: 1px solid #dce7f5;
+  border-radius: 10px; padding: 4px 12px; max-width: 520px; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; position: relative; }
+.botspeech::before { content: ""; position: absolute; left: -6px; top: 50%; transform: translateY(-50%);
+  border: 6px solid transparent; border-right-color: #eef4fb; }
+.botspeech.pop { animation: pop .28s ease; }
+@keyframes pop { from { transform: scale(.96) translateY(-2px); opacity: .3; } to { transform: scale(1) translateY(0); opacity: 1; } }

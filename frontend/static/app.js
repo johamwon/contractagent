@@ -1,0 +1,539 @@
+"use strict";
+
+// ---------------- 工具 ----------------
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => (s ?? "").toString().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const icon = (name, cls = "") => `<svg class="ic ${cls}"><use href="#i-${name}"/></svg>`;
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, opts);
+  if (!res.ok) {
+    let msg = res.statusText;
+    try { msg = (await res.json()).detail || msg; } catch (e) {}
+    throw new Error(msg);
+  }
+  const ct = res.headers.get("content-type") || "";
+  return ct.includes("application/json") ? res.json() : res.text();
+}
+const jpost = (p, body) => api(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+const jput = (p, body) => api(p, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+const jdel = (p) => api(p, { method: "DELETE" });
+
+const STATUS_CN = { new: "排队中", parsing: "解析中", extracting: "抽取中", indexing: "索引中", ready: "就绪", error: "失败" };
+const isProcessing = (s) => ["new", "parsing", "extracting", "indexing"].includes(s);
+const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+
+// ================ 机器人助手 · 小契 ================
+const Bot = {
+  _t: null,
+  _set(text, mood) {
+    const sp = $("#botSpeech");
+    if (text != null && sp) { sp.textContent = text; sp.classList.remove("pop"); void sp.offsetWidth; sp.classList.add("pop"); }
+    if (mood) $("#bot").className = "bot " + mood;
+  },
+  idle(text) { clearTimeout(this._t); this._set(text || "我在这儿，随时帮你～", "idle"); },
+  think(text) { clearTimeout(this._t); this._set(text, "thinking"); },
+  happy(text, then) { clearTimeout(this._t); this._set(text, "happy"); this._t = setTimeout(() => this.idle(then), 4500); },
+  sad(text) { clearTimeout(this._t); this._set(text, "sad"); this._t = setTimeout(() => this.idle(), 5000); },
+};
+
+// ---------------- 视图切换 ----------------
+const PAGE_TITLES = { contracts: "合同管理", reminders: "提醒看板", settings: "系统设置" };
+function showView(name) {
+  clearTimeout(detailPoll);
+  $$(".view").forEach(v => v.classList.remove("active"));
+  $(`#view-${name}`)?.classList.add("active");
+  $$(".tab").forEach(t => t.classList.toggle("active", t.dataset.view === name));
+  if (PAGE_TITLES[name]) $("#pageTitle").textContent = PAGE_TITLES[name];
+  if (name === "contracts") loadContracts();
+  if (name === "reminders") loadDashboard();
+  if (name === "settings") loadSettings();
+}
+$$(".tab").forEach(t => t.onclick = () => showView(t.dataset.view));
+
+// ================ 合同台账 ================
+let pollTimer = null, LEDGER = [], _wasProc = false;
+let viewMode = localStorage.getItem("viewMode") || "table";
+
+function daysUntil(s) { if (!s) return null; const d = new Date(s); return isNaN(d) ? null : Math.ceil((d - new Date()) / 86400000); }
+function amtNum(s) { if (!s) return 0; const m = ("" + s).replace(/[,\s]/g, "").match(/[\d.]+/); return m ? parseFloat(m[0]) : 0; }
+
+async function loadContracts() {
+  const q = $("#searchBox").value.trim();
+  LEDGER = await api("/api/contracts/ledger" + (q ? `?q=${encodeURIComponent(q)}` : ""));
+  renderOverview();
+  renderCurrentView();
+  const proc = LEDGER.filter(c => isProcessing(c.status));
+  if (proc.length) { Bot.think(`小契在处理 ${proc.length} 份合同：${proc[0].progress || STATUS_CN[proc[0].status]}…`); _wasProc = true; }
+  else if (_wasProc) { _wasProc = false; Bot.happy("都整理好放进台账啦～"); }
+  clearTimeout(pollTimer);
+  if (proc.length && $("#view-contracts").classList.contains("active")) pollTimer = setTimeout(loadContracts, 3000);
+}
+
+function renderOverview() {
+  let ready = 0, proc = 0, err = 0, soon = 0, overdue = 0;
+  for (const c of LEDGER) {
+    if (c.status === "ready") ready++; else if (c.status === "error") err++; else proc++;
+    const d = daysUntil(c.expiry_date);
+    if (d !== null) { if (d < 0) overdue++; else if (d <= 30) soon++; }
+  }
+  const ov = (label, val, vcls, extra = "") =>
+    `<div class="bg-surface-container-lowest p-4 rounded-xl border border-outline-variant flex flex-col gap-1">
+      <span class="text-xs text-on-surface-variant">${label}</span>
+      <div class="flex items-baseline gap-2"><span class="text-2xl font-bold ${vcls}">${val}</span>${extra}</div></div>`;
+  $("#overview").innerHTML =
+    ov("合同总数", LEDGER.length, "text-primary") +
+    ov("即将到期·30天", soon, "text-risk-medium", `<span class="text-xs text-on-surface-variant">份</span>`) +
+    ov("已逾期", overdue, "text-error-red", overdue ? icon("warning", "text-error-red") : "") +
+    ov("就绪", ready, "text-success-green") +
+    ov("处理中", proc, "text-processing-blue", proc ? `<span class="spinner"></span>` : "") +
+    ov("失败", err, "text-risk-low");
+}
+
+function filteredSorted() {
+  const fs = $("#filterStatus").value, fe = $("#filterExpiry").value, sb = $("#sortBy").value;
+  const rows = LEDGER.filter(c => {
+    if (fs === "processing") { if (!isProcessing(c.status)) return false; } else if (fs && c.status !== fs) return false;
+    const d = daysUntil(c.expiry_date);
+    if (fe === "soon" && !(d !== null && d >= 0 && d <= 30)) return false;
+    if (fe === "overdue" && !(d !== null && d < 0)) return false;
+    if (fe === "none" && c.expiry_date) return false;
+    return true;
+  });
+  const cmp = {
+    created: (a, b) => (b.created_at || "").localeCompare(a.created_at || ""),
+    expiry: (a, b) => (a.expiry_date || "9999-99-99").localeCompare(b.expiry_date || "9999-99-99"),
+    amount: (a, b) => amtNum(b.amount) - amtNum(a.amount),
+    title: (a, b) => (a.title || "").localeCompare(b.title || "", "zh"),
+  }[sb] || (() => 0);
+  return rows.sort(cmp);
+}
+
+function renderCurrentView() {
+  $("#viewTable").classList.toggle("active", viewMode === "table");
+  $("#viewCards").classList.toggle("active", viewMode === "cards");
+  $("#ledgerTable").style.display = viewMode === "table" ? "" : "none";
+  $("#contractList").style.display = viewMode === "cards" ? "grid" : "none";
+  const rows = filteredSorted();
+  if (viewMode === "table") renderLedger(rows); else renderCards(rows);
+}
+
+function statusPill(c) {
+  if (c.status === "ready")
+    return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-green/10 text-success-green text-xs font-bold"><span class="w-1.5 h-1.5 rounded-full bg-success-green"></span>就绪</span>`;
+  if (c.status === "error")
+    return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-error-red/10 text-error-red text-xs font-bold"><span class="w-1.5 h-1.5 rounded-full bg-error-red"></span>失败</span>`;
+  return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-processing-blue/10 text-processing-blue text-xs font-bold"><span class="spinner" style="width:11px;height:11px"></span>处理中</span>`;
+}
+function expiryCell(c) {
+  if (!c.expiry_date) return `<span class="text-outline">—</span>`;
+  const d = daysUntil(c.expiry_date);
+  if (d === null) return esc(c.expiry_date);
+  const cls = d < 0 ? "text-error-red" : d <= 30 ? "text-risk-medium" : "text-success-green";
+  const tip = d < 0 ? `逾期 ${-d} 天` : d === 0 ? "今天到期" : `剩 ${d} 天`;
+  return `<div class="${d < 0 ? "text-error-red font-semibold" : "text-on-surface"}">${esc(c.expiry_date)}</div><div class="text-xs ${cls} font-medium">${tip}</div>`;
+}
+
+function renderLedger(rows) {
+  const box = $("#ledgerTable");
+  if (!rows.length) { box.innerHTML = emptyHint("无符合条件的合同。点「上传合同」或「导入文件夹」让小契帮你建档。"); return; }
+  const th = (t, extra = "") => `<th class="px-5 py-3 text-xs font-semibold text-on-surface-variant uppercase tracking-wider ${extra}">${t}</th>`;
+  box.innerHTML = `<div class="bg-surface-container-lowest rounded-xl border border-outline-variant overflow-hidden">
+    <div class="overflow-x-auto custom-scrollbar"><table class="w-full text-left border-collapse">
+      <thead class="bg-surface-container-low border-b border-outline-variant"><tr>
+        ${th("合同名称")}${th("甲方")}${th("乙方")}${th("到期日")}${th("金额", "text-right")}${th("状态", "text-center")}</tr></thead>
+      <tbody class="divide-y divide-outline-variant/50">` + rows.map(c => `
+        <tr data-id="${c.id}" class="hover:bg-primary/5 cursor-pointer group transition-colors">
+          <td class="px-5 py-3"><div class="flex items-center gap-3">
+            ${c.status === "error" ? icon("error", "text-error-red") : isProcessing(c.status) ? `<span class="spinner"></span>` : icon("file", "text-outline group-hover:text-primary")}
+            <div><div class="font-medium text-on-surface">${esc(c.title || c.original_filename)}</div>
+              ${isProcessing(c.status) && c.progress ? `<div class="text-xs text-processing-blue">${esc(c.progress)}</div>` : ""}</div></div></td>
+          <td class="px-5 py-3 text-sm text-on-surface-variant">${esc(c.party_a) || "—"}</td>
+          <td class="px-5 py-3 text-sm text-on-surface-variant">${esc(c.party_b) || "—"}</td>
+          <td class="px-5 py-3 text-sm">${expiryCell(c)}</td>
+          <td class="px-5 py-3 text-sm text-right font-medium">${esc(c.amount) || '<span class="text-outline">—</span>'}</td>
+          <td class="px-5 py-3 text-center">${statusPill(c)}</td>
+        </tr>`).join("") + `</tbody></table></div></div>`;
+  $$("#ledgerTable tr[data-id]").forEach(tr => tr.onclick = () => openDetail(tr.dataset.id));
+}
+
+function renderCards(rows) {
+  const box = $("#contractList");
+  if (!rows.length) { box.innerHTML = emptyHint("无符合条件的合同。"); return; }
+  box.innerHTML = rows.map(c => `
+    <div data-id="${c.id}" class="bg-surface-container-lowest rounded-xl border border-outline-variant p-4 cursor-pointer hover:border-primary hover:shadow-sm transition-all">
+      <div class="flex items-start justify-between gap-2 mb-2">
+        <h4 class="font-semibold text-on-surface">${esc(c.title || c.original_filename)}</h4>${statusPill(c)}</div>
+      <div class="text-sm text-on-surface-variant space-y-0.5">
+        <div>${esc(c.party_a) || "—"} → ${esc(c.party_b) || "—"}</div>
+        ${c.expiry_date ? `<div>到期 ${expiryCell(c)}</div>` : ""}
+        ${c.amount ? `<div>${esc(c.amount)}</div>` : ""}</div></div>`).join("");
+  $$("#contractList [data-id]").forEach(el => el.onclick = () => openDetail(el.dataset.id));
+}
+const emptyHint = (t) => `<div class="bg-surface-container-lowest rounded-xl border border-dashed border-outline-variant p-10 text-center text-on-surface-variant">${esc(t)}</div>`;
+
+// 控件
+$("#searchBox").addEventListener("input", debounce(loadContracts, 350));
+["filterStatus", "filterExpiry", "sortBy"].forEach(id => $("#" + id).addEventListener("change", renderCurrentView));
+$("#viewTable").onclick = () => { viewMode = "table"; localStorage.setItem("viewMode", "table"); renderCurrentView(); };
+$("#viewCards").onclick = () => { viewMode = "cards"; localStorage.setItem("viewMode", "cards"); renderCurrentView(); };
+$("#exportXlsxBtn").onclick = () => exportLedger("xlsx");
+$("#exportCsvBtn").onclick = () => exportLedger("csv");
+function exportLedger(fmt) { const q = $("#searchBox").value.trim(); window.location = `/api/contracts/export?fmt=${fmt}` + (q ? `&q=${encodeURIComponent(q)}` : ""); }
+$("#retryFailedBtn").onclick = async () => {
+  const r = await jpost("/api/contracts/reextract_failed");
+  $("#uploadHint").textContent = `已重试 ${r.retried} 份失败合同`;
+  if (r.retried) { _wasProc = true; Bot.think("我重新读一遍失败的那几份…"); }
+  loadContracts();
+};
+$("#folderImportBtn").onclick = async () => {
+  const path = prompt("输入要导入的本机文件夹路径（递归导入其中所有 PDF/Word/图片）：");
+  if (!path) return;
+  $("#uploadHint").innerHTML = `<span class="spinner"></span> 扫描并导入 ${esc(path)} …`;
+  Bot.think("我去这个文件夹里把合同都收进来…");
+  try {
+    const r = await jpost("/api/contracts/import_folder", { path });
+    $("#uploadHint").textContent = r.imported ? `已导入 ${r.imported}/${r.total_found} 份，后台解析抽取中…` : (r.message || "未找到可导入文件");
+    if (r.imported) { _wasProc = true; Bot.think(`收进来 ${r.imported} 份，我开始逐个读…`); } else Bot.idle("这个文件夹里没找到合同呢");
+    loadContracts();
+  } catch (err) { $("#uploadHint").textContent = "导入失败：" + err.message; Bot.sad("导入没成功，路径对吗？"); }
+};
+$("#fileInput").addEventListener("change", async (e) => {
+  const files = [...e.target.files]; e.target.value = "";
+  const hint = $("#uploadHint");
+  Bot.think("收到，我开始读这些合同了…");
+  for (const f of files) {
+    hint.innerHTML = `<span class="spinner"></span> 上传 ${esc(f.name)} …`;
+    const fd = new FormData(); fd.append("file", f);
+    try { await api("/api/contracts/upload", { method: "POST", body: fd }); }
+    catch (err) { hint.textContent = `上传失败：${err.message}`; Bot.sad("这份没上传成功"); return; }
+  }
+  hint.textContent = `已上传 ${files.length} 份，正在后台解析与抽取…`; _wasProc = true;
+  loadContracts();
+});
+$("#semanticBtn").onclick = async () => {
+  const q = $("#searchBox").value.trim(); const box = $("#semanticResults");
+  if (!q) { box.innerHTML = ""; return; }
+  box.innerHTML = `<p class="text-sm text-on-surface-variant"><span class="spinner"></span> 检索中…</p>`;
+  Bot.think("我在所有合同里语义检索…");
+  try {
+    const hits = await api(`/api/search?q=${encodeURIComponent(q)}`);
+    box.innerHTML = `<div class="bg-surface-container-lowest rounded-xl border border-outline-variant p-4"><h3 class="font-bold mb-2">语义检索结果</h3>` +
+      (hits.length ? hits.map(h => `<div class="flex items-center gap-2 py-2 border-b border-outline-variant/40 last:border-0">
+        <div class="flex-1 text-sm"><b>${esc(h.contract_title)}</b>（第${h.page}页）<div class="text-on-surface-variant">${esc(h.text.slice(0, 120))}…</div></div>
+        <button class="text-primary text-sm hover:underline" onclick="openDetail('${h.contract_id}')">查看</button></div>`).join("")
+        : `<p class="text-sm text-on-surface-variant">无匹配。</p>`) + `</div>`;
+    Bot.happy("找到这些相关片段～");
+  } catch (err) { box.innerHTML = `<p class="text-sm text-on-surface-variant">检索失败：${esc(err.message)}</p>`; Bot.sad("检索出错了"); }
+};
+
+// ================ 合同详情（Tab + 文档高亮视图） ================
+let curContract = null, curText = "", detailPoll = null, DOC_PAGES = [], chatLog = [], docZoom = 100;
+
+function switchDetailTab(name) {
+  $$(".dtab").forEach(b => b.classList.toggle("active", b.dataset.dtab === name));
+  $$(".dpane").forEach(p => p.classList.add("hidden"));
+  $("#dc-" + name).classList.remove("hidden");
+}
+$$(".dtab").forEach(b => b.onclick = () => switchDetailTab(b.dataset.dtab));
+$("#docZoomIn").onclick = () => { docZoom = Math.min(180, docZoom + 10); applyZoom(); };
+$("#docZoomOut").onclick = () => { docZoom = Math.max(70, docZoom - 10); applyZoom(); };
+function applyZoom() { $("#docViewer").style.fontSize = (14 * docZoom / 100) + "px"; $("#docZoom").textContent = docZoom + "%"; }
+
+async function openDetail(cid) {
+  showOnly("detail"); $("#pageTitle").textContent = "合同详情"; clearTimeout(detailPoll);
+  const data = await api(`/api/contracts/${cid}`);
+  curContract = data.contract; const c = data.contract;
+  $("#docDownload").href = `/api/contracts/${cid}/file`;
+  $("#docPageCount").textContent = (c.page_count || 0) + " 页";
+  $("#detailHeader").innerHTML = `<div class="flex flex-wrap items-center gap-3">
+      <h2 class="text-xl font-bold">${esc(c.title || c.original_filename)}</h2>${statusPill(c)}
+      ${c.used_ocr ? `<span class="text-xs bg-secondary-container text-on-secondary-container px-2 py-0.5 rounded-full">OCR</span>` : ""}
+      <span class="text-sm text-on-surface-variant">${esc(c.original_filename)}</span>
+      <button class="text-on-surface-variant text-sm flex items-center gap-1 hover:text-primary" onclick="reextract('${cid}')">${icon("refresh")}重新抽取</button>
+      <button class="text-error-red text-sm flex items-center gap-1 hover:underline" onclick="delContract('${cid}')">${icon("trash")}删除</button>
+      ${c.error ? `<span class="text-xs bg-error-red/10 text-error-red px-2 py-0.5 rounded-full">${esc(c.error)}</span>` : ""}</div>`;
+  switchDetailTab("fields"); chatGreeting();
+
+  if (isProcessing(c.status)) {
+    $("#fieldsBox").innerHTML = procCard(c.progress);
+    $("#nodesBox").innerHTML = ""; $("#reviewBox").innerHTML = "";
+    $("#docViewer").innerHTML = `<div class="docpage"><div class="docpage-body text-on-surface-variant">小契正在读这份合同…<br><span id="procText"><span class="spinner"></span> ${esc(c.progress || "")}</span></div></div>`;
+    Bot.think("小契正在处理：" + (c.progress || "…")); detailPoll = setTimeout(() => pollDetail(cid), 2500); return;
+  }
+
+  renderFields(cid, data.fields);
+  renderTimeline(cid, data.nodes);
+  renderReview(cid, data.findings || []);
+  curText = "";
+  if (c.status === "ready") { const t = await api(`/api/contracts/${cid}/text`); curText = t.full_text || ""; }
+  renderDocViewer(curText, data.fields); animateOcrBar();
+}
+const procCard = (p) => `<div class="flex gap-3 items-start bg-primary/5 border border-primary/20 rounded-xl p-4">
+  <div class="text-3xl animate-bounce">🤖</div><div><div class="font-bold">小契正在处理…</div>
+  <div id="procText" class="text-primary text-sm mt-1 flex items-center gap-2"><span class="spinner"></span> ${esc(p || "准备中…")}</div>
+  <div class="text-xs text-on-surface-variant mt-1">扫描件 OCR 较慢，请耐心等我读完～</div></div></div>`;
+function animateOcrBar() { const b = $("#ocrBar"); if (!b) return; b.style.opacity = "1"; b.style.width = "0"; requestAnimationFrame(() => { b.style.width = "100%"; }); setTimeout(() => { b.style.opacity = "0"; }, 1100); }
+
+async function pollDetail(cid) {
+  try {
+    const s = await api(`/api/contracts/${cid}/status`);
+    if (isProcessing(s.status)) {
+      const pt = $("#procText"); if (pt) pt.innerHTML = `<span class="spinner"></span> ${esc(s.progress || "处理中…")}`;
+      Bot.think("小契正在处理：" + (s.progress || "…")); detailPoll = setTimeout(() => pollDetail(cid), 2500);
+    } else { Bot[s.status === "ready" ? "happy" : "sad"](s.status === "ready" ? "这份合同我看完啦～" : "这份没能读出来，可能是加密件"); openDetail(cid); }
+  } catch (e) { detailPoll = setTimeout(() => pollDetail(cid), 3000); }
+}
+function showOnly(name) { $$(".view").forEach(v => v.classList.remove("active")); $(`#view-${name}`).classList.add("active"); }
+$("#backToList").onclick = () => showView("contracts");
+
+// ---- 字段卡片 ----
+function renderFields(cid, fields) {
+  $("#fieldsBox").innerHTML = fields.map(f => {
+    const hasLoc = f.char_start != null;
+    return `<div class="p-3 rounded-xl border border-outline-variant hover:border-primary transition-colors group">
+      <div class="flex justify-between items-start mb-0.5">
+        <span class="text-xs font-semibold text-on-surface-variant uppercase tracking-wide">${esc(f.label)}</span>
+        ${hasLoc ? `<button class="locbtn text-primary opacity-0 group-hover:opacity-100 transition-opacity" data-key="${f.field_key}" title="在原文中定位">${icon("target", "w-[18px] h-[18px]")}</button>` : ""}</div>
+      <p class="font-semibold ${f.field_key === "amount" ? "text-primary" : "text-on-surface"}">${esc(f.field_value) || '<span class="text-outline font-normal">—</span>'}</p></div>`;
+  }).join("");
+  $$("#fieldsBox .locbtn").forEach(b => b.onclick = () => locate(b.dataset.key));
+}
+
+// ---- 文档高亮视图 ----
+function renderDocViewer(fullText, fields) {
+  const viewer = $("#docViewer");
+  if (!fullText) { viewer.innerHTML = `<div class="text-on-surface-variant text-sm p-8">（暂无可显示的原文）</div>`; DOC_PAGES = []; return; }
+  const re = /=====\s*第\s*(\d+)\s*页\s*=====/g, ms = [...fullText.matchAll(re)];
+  let pages = [];
+  if (!ms.length) pages = [{ no: 1, start: 0, end: fullText.length }];
+  else for (let i = 0; i < ms.length; i++) pages.push({ no: +ms[i][1], start: ms[i].index + ms[i][0].length, end: i + 1 < ms.length ? ms[i + 1].index : fullText.length });
+  DOC_PAGES = pages;
+  const ranges = (fields || []).filter(f => f.char_start != null && f.char_end != null && f.field_value)
+    .map(f => ({ s: f.char_start, e: f.char_end, key: f.field_key })).sort((a, b) => a.s - b.s);
+  const clean = []; let last = -1;
+  for (const r of ranges) if (r.s >= last) { clean.push(r); last = r.e; }
+  applyZoom();
+  viewer.innerHTML = pages.map(p => `<div class="docpage" id="docpage-${p.no}"><div class="docpage-no">第 ${p.no} 页</div><div class="docpage-body">${buildPageHtml(fullText, p.start, p.end, clean)}</div></div>`).join("");
+}
+function buildPageHtml(text, start, end, ranges) {
+  let html = "", pos = start;
+  for (const r of ranges) {
+    if (r.e <= start || r.s >= end) continue;
+    const s = Math.max(r.s, start), e = Math.min(r.e, end);
+    if (s > pos) html += esc(text.slice(pos, s));
+    html += `<mark id="doc-${r.key}" class="docmark">${esc(text.slice(s, e))}</mark>`; pos = e;
+  }
+  if (pos < end) html += esc(text.slice(pos, end));
+  return html || esc(text.slice(start, end));
+}
+function locate(key) {
+  switchDetailTab("fields");
+  const el = $("#doc-" + key); if (!el) return;
+  el.scrollIntoView({ block: "center", behavior: "smooth" });
+  el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+}
+function locateOffset(off) {
+  if (isNaN(off)) return;
+  const p = DOC_PAGES.find(p => off >= p.start && off < p.end) || DOC_PAGES[0];
+  if (p) $("#docpage-" + p.no)?.scrollIntoView({ block: "start", behavior: "smooth" });
+}
+
+// ---- 节点时间线 + 审核 ----
+const NODE_TYPE_CN = { expiry: "到期", effective: "生效", payment: "付款", acceptance: "验收", delivery: "交付", warranty: "质保", notice: "通知", custom: "自定义", other: "事件" };
+function renderTimeline(cid, nodes) {
+  const pend = nodes.filter(n => n.review_status === "pending").length;
+  const badge = $("#nodesPendBadge"); if (badge) { if (pend) { badge.textContent = pend; badge.style.display = ""; } else badge.style.display = "none"; }
+  const head = pend ? `<div class="flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-lg p-2 mb-3 text-sm text-amber-800">
+      ${icon("warning")} ${pend} 个待审核（确认后才会提醒）
+      <button class="ml-auto text-xs bg-risk-medium text-white rounded px-2 py-1" onclick="confirmAllNodes('${cid}')">全部确认</button></div>` : "";
+  const items = nodes.map(n => {
+    const pending = n.review_status === "pending";
+    const st = pending ? { l: "待审核", c: "text-risk-medium", d: "bg-risk-medium", i: "warning" } : { l: "已确认", c: "text-success-green", d: "bg-success-green", i: "checkmark" };
+    const tcn = NODE_TYPE_CN[n.node_type] || n.node_type;
+    const d = n.node_date ? daysUntil(n.node_date) : null;
+    const dtip = n.node_date ? (d < 0 ? `已过${-d}天` : d === 0 ? "今天" : `剩${d}天`) : "待定";
+    return `<div class="tl-item">
+      <div class="tl-dot ${st.d}">${icon(st.i)}</div>
+      <div><div class="text-xs font-bold ${st.c} uppercase">${st.l}${n.node_date ? " · " + esc(n.node_date) : ""} · ${dtip}</div>
+        <div class="flex items-center gap-2 flex-wrap mt-0.5">
+          <h4 class="font-bold text-on-surface text-sm">${esc(n.title)} <span class="text-xs text-on-surface-variant font-normal">[${tcn}${n.source === "manual" ? "·手动" : ""}]</span></h4>
+          <label class="text-xs text-on-surface-variant flex items-center gap-1"><input type="checkbox" ${n.enabled ? "checked" : ""} onchange="toggleNode(${n.id},this.checked)">提醒</label>
+          <input type="date" value="${n.node_date || ""}" onchange="setNodeDate(${n.id},this.value,'${cid}')" class="text-xs border border-outline-variant rounded px-1.5 py-0.5">
+          ${pending ? `<button class="text-xs bg-primary text-white rounded px-2 py-0.5" onclick="confirmNode(${n.id},'${cid}')">确认</button>` : ""}
+          <button class="text-error-red hover:bg-error-red/10 rounded p-0.5" onclick="delNode(${n.id},'${cid}')">${icon("x")}</button></div>
+        ${n.note ? `<p class="text-sm text-on-surface-variant mt-1">${esc(n.note)}</p>` : ""}</div></div>`;
+  }).join("");
+  $("#nodesBox").innerHTML = head + `<div class="tl">${items || '<p class="text-sm text-on-surface-variant">暂无节点</p>'}</div>
+    <div class="flex items-center gap-2 mt-3">
+      <input id="nnTitle" placeholder="手动加节点名，如：保证金退还" class="flex-1 text-sm border border-outline-variant rounded px-2 py-1.5">
+      <input id="nnDate" type="date" class="text-sm border border-outline-variant rounded px-2 py-1.5">
+      <button class="text-sm bg-primary text-white rounded px-3 py-1.5 hover:bg-primary-container" onclick="addNode('${cid}')">＋ 添加</button></div>`;
+}
+async function addNode(cid) {
+  const title = $("#nnTitle").value.trim(), node_date = $("#nnDate").value;
+  if (!title || !node_date) return;
+  await jpost(`/api/contracts/${cid}/nodes`, { node_type: "custom", title, node_date }); openDetail(cid);
+}
+async function toggleNode(id, on) { await jput(`/api/nodes/${id}`, { enabled: on }); }
+async function delNode(id, cid) { await jdel(`/api/nodes/${id}`); openDetail(cid); }
+async function setNodeDate(id, val, cid) { await jput(`/api/nodes/${id}`, { node_date: val }); openDetail(cid); }
+async function confirmNode(id, cid) { await jpost(`/api/nodes/${id}/confirm`); Bot.happy("好，这个节点纳入提醒了～"); openDetail(cid); }
+async function confirmAllNodes(cid) { await jpost("/api/nodes/confirm_all", { contract_id: cid }); Bot.happy("都确认啦，我会盯着这些日子～"); openDetail(cid); }
+async function reextract(cid) { Bot.think("好，我重新仔细读一遍这份合同…"); _wasProc = true; await jpost(`/api/contracts/${cid}/reextract`); showView("contracts"); }
+async function delContract(cid) { if (!confirm("确认删除该合同及其所有数据？")) return; await jdel(`/api/contracts/${cid}`); showView("contracts"); }
+
+// ---- 对话式问答 ----
+function chatGreeting() { chatLog = [{ role: "bot", text: "你好，我是小契。关于这份合同你想了解什么？我可以帮你解读条款、分析风险。" }]; renderChat(); }
+function renderChat() {
+  const log = $("#qaLog"); if (!log) return;
+  log.innerHTML = chatLog.map(m => m.role === "bot"
+    ? `<div class="chat-row"><div class="chat-av">${icon("spark")}</div><div class="chat-bub">${esc(m.text)}</div></div>`
+    : `<div class="chat-row me"><div class="chat-bub">${esc(m.text)}</div></div>`).join("");
+  log.scrollTop = log.scrollHeight;
+}
+$("#qaBtn").onclick = doQA;
+$("#qaInput").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); doQA(); } });
+async function doQA() {
+  if (!curContract) return; const q = $("#qaInput").value.trim(); if (!q) return;
+  $("#qaInput").value = "";
+  chatLog.push({ role: "me", text: q }); chatLog.push({ role: "bot", text: "…思考中（CPU 推理，请稍候）" }); renderChat();
+  Bot.think("让我在这份合同里找找…");
+  try {
+    const r = await jpost(`/api/contracts/${curContract.id}/qa`, { question: q });
+    const pages = r.sources?.length ? [...new Set(r.sources.map(s => s.page))].join("、") : "";
+    chatLog[chatLog.length - 1] = { role: "bot", text: r.answer + (pages ? `\n（参考第 ${pages} 页）` : "") };
+    renderChat(); Bot.happy("我找到了，看看对不对～");
+  } catch (err) { chatLog[chatLog.length - 1] = { role: "bot", text: "抱歉，没答上来：" + err.message }; renderChat(); Bot.sad("这个问题我没答上来"); }
+}
+
+// ---- 风险审查（卡片） ----
+function findingsHtml(findings) {
+  return findings.map(f => {
+    const m = f.severity === "high" ? ["高风险", "bg-risk-high", "text-risk-high", "bg-error-container/20 border-error-red/20"]
+      : f.severity === "medium" ? ["中风险", "bg-risk-medium", "text-risk-medium", "bg-surface-container-low border-outline-variant"]
+        : ["低风险", "bg-risk-low", "text-risk-low", "bg-surface-container-low border-outline-variant"];
+    return `<div class="p-4 rounded-xl border ${m[3]} space-y-1.5 mb-3">
+      <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full ${m[1]}"></span>
+        <span class="text-xs font-bold ${m[2]} uppercase">${m[0]} · ${esc(f.category_label)}</span>
+        ${f.char_start != null ? `<button class="srclink ml-auto text-primary text-xs flex items-center gap-1 hover:underline" data-s="${f.char_start}">${icon("target", "w-[14px] h-[14px]")}定位</button>` : ""}</div>
+      <h4 class="font-bold text-on-surface text-sm">${esc(f.title)}</h4>
+      ${f.detail ? `<p class="text-sm text-on-surface-variant leading-relaxed">${esc(f.detail)}</p>` : ""}
+      ${f.suggestion ? `<p class="text-xs text-primary bg-primary/5 rounded px-2 py-1.5">💡 ${esc(f.suggestion)}</p>` : ""}</div>`;
+  }).join("");
+}
+function bindFindingSrc() { $$("#reviewBox .srclink").forEach(s => s.onclick = () => locateOffset(parseInt(s.dataset.s))); }
+function renderReview(cid, findings) {
+  $("#reviewBtn").onclick = () => runReview(cid);
+  $("#reviewBox").innerHTML = findings.length ? findingsHtml(findings) : `<p class="text-sm text-on-surface-variant">尚未审查。点「运行审查」做缺失条款检查 + AI 风险标注。</p>`;
+  bindFindingSrc();
+}
+async function runReview(cid) {
+  const box = $("#reviewBox");
+  box.innerHTML = `<p class="text-sm text-on-surface-variant"><span class="spinner"></span> 审查中（CPU 推理，约 2–3 分钟，请稍候）…</p>`;
+  Bot.think("我在逐条审查风险，要花几分钟，别急～");
+  try {
+    const r = await jpost(`/api/contracts/${cid}/review`);
+    box.innerHTML = r.findings.length ? findingsHtml(r.findings) : `<p class="text-sm text-on-surface-variant">未发现明显风险或缺失条款。</p>`;
+    bindFindingSrc(); Bot.happy(r.findings.length ? `审查完啦，标出 ${r.findings.length} 处要注意～` : "审查完啦，没发现明显风险～");
+  } catch (err) { box.innerHTML = `<p class="text-sm text-on-surface-variant">审查失败：${esc(err.message)}</p>`; Bot.sad("审查中断了"); }
+}
+
+// ================ 提醒看板 ================
+async function loadDashboard() {
+  const [items, pending] = await Promise.all([api("/api/reminders/dashboard"), api("/api/reminders/pending")]);
+  updateNavPending(pending.length);
+  const box = $("#dashboard"); let html = "";
+  if (pending.length) {
+    html += `<div><h3 class="font-bold text-risk-medium mb-2 flex items-center gap-2">${icon("warning")} 待审核节点（${pending.length}）— 确认后才会提醒</h3>` +
+      pending.map(it => `<div class="flex items-center gap-3 bg-amber-50 border border-amber-200 rounded-lg p-3 mb-2 cursor-pointer hover:border-risk-medium" onclick="openDetail('${it.contract_id}')">
+        <div class="w-16 text-center text-xs font-bold text-white bg-risk-medium rounded py-1">${esc(it.node_type_label)}</div>
+        <div class="flex-1 text-sm"><b>${esc(it.contract_title || "")}</b> — ${esc(it.title)}
+          <span class="text-on-surface-variant">${it.has_date ? esc(it.node_date) : "日期待定"}</span>
+          ${it.note ? `<div class="text-xs text-on-surface-variant">${esc(it.note)}</div>` : ""}</div>
+        <button class="text-xs bg-primary text-white rounded px-2.5 py-1" onclick="event.stopPropagation();confirmNodeDash(${it.id})">确认</button></div>`).join("") + `</div>`;
+  }
+  if (!items.length && !pending.length) { box.innerHTML = emptyHint("暂无提醒节点。上传合同后小契会自动抽取到期/付款等核心事件（待审核）。"); return; }
+  const groups = { overdue: [], today: [], soon: [], later: [] };
+  for (const it of items) { const d = it.days_until; if (d < 0) groups.overdue.push(it); else if (d === 0) groups.today.push(it); else if (d <= 30) groups.soon.push(it); else groups.later.push(it); }
+  const G = [["overdue", "已逾期", "text-error-red"], ["today", "今天", "text-risk-medium"], ["soon", "30 天内", "text-risk-medium"], ["later", "更远", "text-success-green"]];
+  html += G.filter(([k]) => groups[k].length).map(([k, name, cls]) =>
+    `<div><h3 class="font-bold mb-2">${name}（${groups[k].length}）</h3>` + groups[k].map(it => {
+      const d = it.days_until, dt = d < 0 ? `${-d}天前` : d === 0 ? "今天" : `${d}天`;
+      return `<div class="flex items-center gap-3 bg-surface-container-lowest border border-outline-variant rounded-lg p-3 mb-2 cursor-pointer hover:border-primary" onclick="openDetail('${it.contract_id}')">
+        <div class="w-16 text-center font-bold ${cls}">${dt}</div>
+        <div class="flex-1 text-sm"><b>${esc(it.contract_title || "")}</b> — ${esc(it.title)} <span class="text-on-surface-variant">${esc(it.node_date)}</span></div></div>`;
+    }).join("") + `</div>`).join("");
+  box.innerHTML = html;
+}
+async function confirmNodeDash(id) { await jpost(`/api/nodes/${id}/confirm`); Bot.happy("确认啦～"); loadDashboard(); }
+function updateNavPending(n) { const b = $("#navPending"); if (!b) return; if (n > 0) { b.textContent = n; b.style.display = ""; } else b.style.display = "none"; }
+$("#scanBtn").onclick = async () => {
+  const r = $("#scanResult"); r.innerHTML = `<span class="spinner"></span> 扫描中…`;
+  Bot.think("我去挨个看有没有快到期的…");
+  try { const s = await jpost("/api/reminders/scan"); r.textContent = `检查 ${s.checked} 个节点，触发 ${s.fired}，推送成功 ${s.sent}，失败 ${s.failed}`; Bot.happy(s.fired ? `扫完啦，提醒了 ${s.fired} 个节点～` : "扫完啦，暂时没有要提醒的～"); }
+  catch (err) { r.textContent = "扫描失败：" + err.message; Bot.sad("扫描没成功"); }
+};
+
+// ================ 设置 ================
+async function loadSettings() { await loadSystem(); await loadChannels(); }
+let SYS = null;
+async function loadSystem() {
+  SYS = await api("/api/system");
+  $("#sysBadge").innerHTML = `本地：${esc(SYS.model_label)} ${SYS.model_ready ? "✓" : "⚠未下载"} · OCR ${SYS.ocr_installed ? "✓" : "✗"}`;
+  $("#sideStatus").textContent = SYS.model_ready ? "本地大模型已就绪" : "模型未下载";
+  $("#sideModel").textContent = "模型：" + SYS.model_label;
+  $("#sideThreads").textContent = "推理线程：" + SYS.n_threads;
+  if ($("#modelBox")) {
+    $("#modelBox").innerHTML = `<div class="flex items-center gap-2 flex-wrap">
+      <select id="tierSel" class="bg-white border border-outline-variant rounded-lg text-sm py-2 px-3">${Object.entries(SYS.tiers).map(([k, v]) => `<option value="${k}" ${k === SYS.model_tier ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
+      <button id="tierBtn" class="text-sm bg-primary text-white rounded-lg px-3 py-2 hover:bg-primary-container">切换</button>
+      <span class="text-sm text-on-surface-variant">${SYS.model_ready ? "模型已就绪" : "当前档位模型未下载，运行 download_model.py"}</span></div>
+      <p class="text-xs text-on-surface-variant mt-2">CPU 线程 ${SYS.n_threads}；每日扫描 ${SYS.scan_time}；默认提前量 ${SYS.lead_days.join("/")} 天。</p>`;
+    $("#tierBtn").onclick = async () => {
+      const tier = $("#tierSel").value; const r = await jpost("/api/system/model_tier", { tier });
+      alert(r.model_ready ? "已切换，下次推理生效" : "已切换，但该档位模型未下载，请先运行 download_model.py --tier " + tier);
+      loadSystem();
+    };
+    const p = SYS.privacy;
+    $("#privacyBox").innerHTML = `${toggle("push_include_parties", "推送中包含双方主体名称", p.push_include_parties)}
+      ${toggle("push_include_amount", "推送中包含合同金额", p.push_include_amount)}
+      ${toggle("desktop_notify", "启用本机桌面通知", p.desktop_notify)}
+      <p class="text-xs text-on-surface-variant mt-2">默认仅推送「合同名+节点+日期+剩余天数」。开启上面选项会把对应敏感信息发到 IM 群。</p>`;
+    $$("#privacyBox input[type=checkbox]").forEach(cb => cb.onchange = async () => { await jpost("/api/system/privacy", { [cb.dataset.k]: cb.checked }); });
+  }
+}
+const toggle = (k, label, on) => `<label class="flex items-center gap-2 py-1.5 text-sm cursor-pointer"><input type="checkbox" data-k="${k}" ${on ? "checked" : ""}> ${esc(label)}</label>`;
+
+const CH_NAME = { dingtalk: "钉钉", feishu: "飞书", wecom: "企业微信" };
+async function loadChannels() {
+  const list = await api("/api/channels");
+  $("#channelsBox").innerHTML = list.length ? list.map(c => `
+    <div class="flex items-center gap-2 py-2 border-b border-outline-variant/40 text-sm">
+      <input type="checkbox" ${c.enabled ? "checked" : ""} onchange="toggleCh(${c.id}, this.checked)">
+      <div class="flex-1"><b>${CH_NAME[c.type] || c.type}</b> · ${esc(c.name || "")}
+        <span class="text-xs text-on-surface-variant">${esc(c.webhook_url_masked || "")} ${c.has_secret ? "🔑" : ""}</span></div>
+      <button class="text-xs border border-outline-variant rounded px-2 py-1 hover:border-primary" onclick="testCh(${c.id})">测试</button>
+      <button class="text-error-red hover:bg-error-red/10 rounded p-1" onclick="delCh(${c.id})">${icon("x")}</button></div>`).join("")
+    : `<p class="text-sm text-on-surface-variant">还没有配置渠道。</p>`;
+}
+$("#chAdd").onclick = async () => {
+  const body = { type: $("#chType").value, name: $("#chName").value.trim(), webhook_url: $("#chUrl").value.trim(), secret: $("#chSecret").value.trim() || null };
+  if (!body.webhook_url) { alert("请填写 Webhook URL"); return; }
+  await jpost("/api/channels", body); $("#chName").value = $("#chUrl").value = $("#chSecret").value = ""; loadChannels();
+};
+async function toggleCh(id, on) { await jput(`/api/channels/${id}`, { enabled: on }); }
+async function delCh(id) { if (confirm("删除该渠道？")) { await jdel(`/api/channels/${id}`); loadChannels(); } }
+async function testCh(id) {
+  try { const r = await jpost(`/api/channels/${id}/test`); alert(r.ok ? "测试发送成功 ✅" : "发送失败：" + r.detail); }
+  catch (err) { alert("失败：" + err.message); }
+}
+
+Object.assign(window, { openDetail, reextract, delContract, addNode, toggleNode, delNode, setNodeDate, confirmNode, confirmAllNodes, confirmNodeDash, toggleCh, delCh, testCh });
+
+// 启动
+loadSystem().catch(() => {});
+api("/api/reminders/pending").then(p => updateNavPending(p.length)).catch(() => {});
+showView("contracts");
+Bot.idle("你好，我是小契，你的合同小管家～有合同尽管交给我");

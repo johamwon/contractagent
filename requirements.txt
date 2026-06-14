@@ -1,0 +1,53 @@
+# ============================================================
+#  合同管理 Agent —— 依赖清单 (Python 3.12, 纯 CPU)
+# ============================================================
+# 安装顺序见 README。部分包需要额外 index：
+#   * llama-cpp-python  —— CPU 预编译轮子:
+#       pip install llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+#   * paddlepaddle (CPU) —— 官方源:
+#       pip install paddlepaddle -i https://www.paddlepaddle.org.cn/packages/stable/cpu/
+# ------------------------------------------------------------
+
+# ---- Web 后端 ----
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic>=2.7
+pydantic-settings>=2.3
+python-multipart>=0.0.9      # 文件上传
+jinja2>=3.1                  # 前端模板
+aiofiles>=23.2
+
+# ---- 存储 / 向量库 ----
+lancedb>=0.13
+pyarrow>=16.0
+
+# ---- 文档解析 ----
+pymupdf>=1.24                # fitz：电子 PDF 取字 / 渲染页面
+pdfplumber>=0.11             # 表格/版面兜底
+python-docx>=1.1             # Word
+pillow>=10.3
+
+# ---- 向量化 (CPU / ONNX, 不引入 torch) ----
+fastembed>=0.3               # bge 中文嵌入
+
+# ---- 台账导出 ----
+openpyxl>=3.1
+
+# ---- 提醒 / 推送 ----
+apscheduler>=3.10
+httpx>=0.27                  # 钉钉/飞书/企微 Webhook
+python-dateutil>=2.9
+
+# ---- 桌面通知 (Windows, 可选) ----
+winotify>=1.1 ; sys_platform == "win32"
+
+# ---- 模型下载 ----
+huggingface-hub>=0.24
+modelscope>=1.18          # 魔搭：国内下 Qwen GGUF 最稳的源（download_model.py 默认）
+
+# ============================================================
+#  需单独 index 安装（不要直接 pip install -r 本文件即装）
+# ============================================================
+# llama-cpp-python>=0.2.90    # 见上方 --extra-index-url
+# paddlepaddle>=2.6           # 见上方 -i 官方 CPU 源
+# paddleocr>=2.8              # PP-OCRv6；依赖 paddlepaddle
