@@ -541,56 +541,95 @@ $("#scanBtn").onclick = async () => {
 // ================ 设置 ================
 async function loadSettings() { await loadSystem(); await loadChannels(); }
 let SYS = null;
+const iosToggle = (k, title, desc, on) => `<div class="p-5 flex items-center justify-between gap-4">
+  <div><h5 class="font-semibold">${esc(title)}</h5><p class="text-sm text-on-surface-variant">${esc(desc)}</p></div>
+  <label class="relative inline-flex items-center cursor-pointer shrink-0">
+    <input type="checkbox" data-k="${k}" class="sr-only peer" ${on ? "checked" : ""}>
+    <div class="w-11 h-6 bg-surface-container-high rounded-full peer peer-checked:bg-primary after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full"></div></label></div>`;
+
 async function loadSystem() {
   SYS = await api("/api/system");
   $("#sysBadge").innerHTML = `本地：${esc(SYS.model_label)} ${SYS.model_ready ? "✓" : "⚠未下载"} · OCR ${SYS.ocr_installed ? "✓" : "✗"}`;
   $("#sideStatus").textContent = SYS.model_ready ? "本地大模型已就绪" : "模型未下载";
   $("#sideModel").textContent = "模型：" + SYS.model_label;
   $("#sideThreads").textContent = "推理线程：" + SYS.n_threads;
-  if ($("#modelBox")) {
-    $("#modelBox").innerHTML = `<div class="flex items-center gap-2 flex-wrap">
-      <select id="tierSel" class="bg-white border border-outline-variant rounded-lg text-sm py-2 px-3">${Object.entries(SYS.tiers).map(([k, v]) => `<option value="${k}" ${k === SYS.model_tier ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
-      <button id="tierBtn" class="text-sm bg-primary text-white rounded-lg px-3 py-2 hover:bg-primary-container">切换</button>
-      <span class="text-sm text-on-surface-variant">${SYS.model_ready ? "模型已就绪" : "当前档位模型未下载，运行 download_model.py"}</span></div>
-      <p class="text-xs text-on-surface-variant mt-2">CPU 线程 ${SYS.n_threads}；每日扫描 ${SYS.scan_time}；默认提前量 ${SYS.lead_days.join("/")} 天。</p>`;
-    $("#tierBtn").onclick = async () => {
-      const tier = $("#tierSel").value; const r = await jpost("/api/system/model_tier", { tier });
-      alert(r.model_ready ? "已切换，下次推理生效" : "已切换，但该档位模型未下载，请先运行 download_model.py --tier " + tier);
-      loadSystem();
-    };
-    const p = SYS.privacy;
-    $("#privacyBox").innerHTML = `${toggle("push_include_parties", "推送中包含双方主体名称", p.push_include_parties)}
-      ${toggle("push_include_amount", "推送中包含合同金额", p.push_include_amount)}
-      ${toggle("desktop_notify", "启用本机桌面通知", p.desktop_notify)}
-      <p class="text-xs text-on-surface-variant mt-2">默认仅推送「合同名+节点+日期+剩余天数」。开启上面选项会把对应敏感信息发到 IM 群。</p>`;
-    $$("#privacyBox input[type=checkbox]").forEach(cb => cb.onchange = async () => { await jpost("/api/system/privacy", { [cb.dataset.k]: cb.checked }); });
-  }
+  if (!$("#modelBox")) return;
+  $("#modelBox").innerHTML = `
+    <div class="flex flex-col gap-2">
+      <label class="font-semibold">选择本地大模型</label>
+      <div class="relative">
+        <select id="tierSel" class="w-full appearance-none bg-white border border-outline-variant rounded-xl px-4 py-3 pr-10 focus:ring-2 focus:ring-primary/20 cursor-pointer">${Object.entries(SYS.tiers).map(([k, v]) => `<option value="${k}" ${k === SYS.model_tier ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
+        <svg class="ic absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-on-surface-variant"><use href="#i-chev-down"/></svg></div>
+      <div class="flex items-center gap-2 mt-1 text-sm"><span class="w-2 h-2 rounded-full ${SYS.model_ready ? "bg-success-green" : "bg-risk-medium"}"></span><span class="${SYS.model_ready ? "text-success-green" : "text-risk-medium"} font-semibold">${SYS.model_ready ? "模型已就绪" : "当前档位模型未下载"}</span></div>
+    </div>
+    <div class="flex flex-col gap-3">
+      <div class="flex justify-between items-center"><label class="font-semibold">CPU 线程数</label><span id="threadCount" class="px-3 py-1 bg-primary/10 text-primary rounded-full text-sm font-bold">${SYS.n_threads} 线程</span></div>
+      <input id="threadSlider" type="range" min="1" max="${SYS.cpu_count || 8}" value="${SYS.n_threads}" step="1" class="w-full accent-primary cursor-pointer h-2">
+      <div class="flex justify-between text-xs text-on-surface-variant"><span>省电 (1)</span><span>高性能 (${SYS.cpu_count || 8})</span></div>
+      <p class="text-xs text-on-surface-variant">每日扫描 ${SYS.scan_time}；提前量 ${SYS.lead_days.join("/")} 天。线程改动点「保存更改」生效（会重载模型）。</p>
+    </div>`;
+  $("#tierSel").onchange = async () => {
+    const tier = $("#tierSel").value; const r = await jpost("/api/system/model_tier", { tier });
+    Bot.happy("模型档位切好啦～");
+    if (!r.model_ready) alert("已切换，但该档位模型未下载，请先运行 download_model.py --tier " + tier);
+    loadSystem();
+  };
+  $("#threadSlider").oninput = () => { $("#threadCount").textContent = $("#threadSlider").value + " 线程"; };
+
+  const p = SYS.privacy;
+  $("#privacyBox").innerHTML =
+    iosToggle("push_include_parties", "推送包含主体名称", "在推送消息中显示合同甲乙方", p.push_include_parties) +
+    iosToggle("push_include_amount", "推送包含金额", "在推送摘要中展示合同金额", p.push_include_amount) +
+    iosToggle("desktop_notify", "启用桌面通知", "命中提醒时在本机弹出桌面通知", p.desktop_notify);
+  $$("#privacyBox input[type=checkbox]").forEach(cb => cb.onchange = async () => { await jpost("/api/system/privacy", { [cb.dataset.k]: cb.checked }); Bot.happy("设置好啦～"); });
 }
-const toggle = (k, label, on) => `<label class="flex items-center gap-2 py-1.5 text-sm cursor-pointer"><input type="checkbox" data-k="${k}" ${on ? "checked" : ""}> ${esc(label)}</label>`;
 
 const CH_NAME = { dingtalk: "钉钉", feishu: "飞书", wecom: "企业微信" };
 async function loadChannels() {
   const list = await api("/api/channels");
   $("#channelsBox").innerHTML = list.length ? list.map(c => `
-    <div class="flex items-center gap-2 py-2 border-b border-outline-variant/40 text-sm">
-      <input type="checkbox" ${c.enabled ? "checked" : ""} onchange="toggleCh(${c.id}, this.checked)">
-      <div class="flex-1"><b>${CH_NAME[c.type] || c.type}</b> · ${esc(c.name || "")}
-        <span class="text-xs text-on-surface-variant">${esc(c.webhook_url_masked || "")} ${c.has_secret ? "🔑" : ""}</span></div>
-      <button class="text-xs border border-outline-variant rounded px-2 py-1 hover:border-primary" onclick="testCh(${c.id})">测试</button>
+    <div class="flex items-center gap-3 p-4 text-sm">
+      <label class="relative inline-flex items-center cursor-pointer shrink-0"><input type="checkbox" class="sr-only peer" ${c.enabled ? "checked" : ""} onchange="toggleCh(${c.id},this.checked)"><div class="w-9 h-5 bg-surface-container-high rounded-full peer peer-checked:bg-success-green after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4"></div></label>
+      <div class="flex-1 min-w-0"><b>${CH_NAME[c.type] || c.type}</b>${c.name ? " · " + esc(c.name) : ""} <span class="text-xs text-on-surface-variant">${esc(c.webhook_url_masked || "")} ${c.has_secret ? "🔑" : ""}</span></div>
+      <button class="text-xs border border-outline-variant rounded px-2.5 py-1 hover:border-primary" onclick="testCh(${c.id})">测试</button>
       <button class="text-error-red hover:bg-error-red/10 rounded p-1" onclick="delCh(${c.id})">${icon("x")}</button></div>`).join("")
-    : `<p class="text-sm text-on-surface-variant">还没有配置渠道。</p>`;
+    : `<p class="text-sm text-on-surface-variant p-4">还没有配置渠道，用上方卡片添加。</p>`;
 }
-$("#chAdd").onclick = async () => {
-  const body = { type: $("#chType").value, name: $("#chName").value.trim(), webhook_url: $("#chUrl").value.trim(), secret: $("#chSecret").value.trim() || null };
-  if (!body.webhook_url) { alert("请填写 Webhook URL"); return; }
-  await jpost("/api/channels", body); $("#chName").value = $("#chUrl").value = $("#chSecret").value = ""; loadChannels();
-};
+const chField = (type, attr) => document.querySelector(`[data-ch-${attr}="${type}"]`);
+function toggleChannelCard(type) {
+  const form = document.querySelector(`[data-ch-form="${type}"]`), chev = document.querySelector(`[data-ch-chevron="${type}"]`);
+  const willOpen = form.classList.contains("hidden");
+  form.classList.toggle("hidden");
+  chev.style.transform = willOpen ? "rotate(180deg)" : "";
+}
+async function saveChannel(type) {
+  const url = chField(type, "url").value.trim();
+  if (!url) { alert("请填写 Webhook URL"); return; }
+  await jpost("/api/channels", { type, name: chField(type, "name").value.trim(), webhook_url: url, secret: chField(type, "secret").value.trim() || null });
+  chField(type, "url").value = ""; chField(type, "name").value = ""; chField(type, "secret").value = "";
+  Bot.happy("渠道加好啦～"); loadChannels();
+}
+async function testChannelRaw(type) {
+  const url = chField(type, "url").value.trim();
+  if (!url) { alert("请先填写 Webhook URL 再测试"); return; }
+  try { const r = await jpost("/api/channels/test_raw", { type, webhook_url: url, secret: chField(type, "secret").value.trim() || null }); alert(r.ok ? "测试发送成功 ✅" : "发送失败：" + r.detail); }
+  catch (err) { alert("失败：" + err.message); }
+}
 async function toggleCh(id, on) { await jput(`/api/channels/${id}`, { enabled: on }); }
 async function delCh(id) { if (confirm("删除该渠道？")) { await jdel(`/api/channels/${id}`); loadChannels(); } }
 async function testCh(id) {
   try { const r = await jpost(`/api/channels/${id}/test`); alert(r.ok ? "测试发送成功 ✅" : "发送失败：" + r.detail); }
   catch (err) { alert("失败：" + err.message); }
 }
+$("#settingsSave").onclick = async () => {
+  const sl = $("#threadSlider"), btn = $("#settingsSave");
+  try { if (sl) { const r = await jpost("/api/system/threads", { n_threads: parseInt(sl.value) }); Bot.happy(`线程数设为 ${r.n_threads}，下次推理生效～`); } } catch (e) {}
+  const orig = btn.innerHTML; btn.innerHTML = `${icon("checkmark")}已保存`;
+  setTimeout(() => { btn.innerHTML = orig; }, 1600);
+  loadSystem();
+};
+$("#settingsCancel").onclick = () => loadSettings();
+Object.assign(window, { toggleChannelCard, saveChannel, testChannelRaw });
 
 Object.assign(window, { openDetail, reextract, delContract, addNode, toggleNode, delNode, setNodeDate, confirmNode, confirmAllNodes, confirmNodeDash, toggleCh, delCh, testCh });
 

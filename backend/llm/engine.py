@@ -103,6 +103,13 @@ def switch_tier(tier: str) -> None:
         _engine = None  # 释放旧模型，下次 get_engine 重载
 
 
+def reset_engine() -> None:
+    """释放已加载的模型，下次推理时按当前 settings 重新加载（如线程数变更后）。"""
+    global _engine
+    with _lock:
+        _engine = None
+
+
 def engine_ready() -> bool:
     """模型文件是否已就绪（不触发加载）。"""
     tier = _current_tier()

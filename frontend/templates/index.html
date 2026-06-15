@@ -33,7 +33,7 @@
       }
     }
   </script>
-  <link rel="stylesheet" href="/static/style.css?v=2">
+  <link rel="stylesheet" href="/static/style.css?v=3">
 </head>
 <body class="bg-background text-on-surface font-sans min-h-screen flex">
 
@@ -73,6 +73,9 @@
     <symbol id="i-money" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></symbol>
     <symbol id="i-bolt" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></symbol>
     <symbol id="i-pending" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l2.5 2.5"/></symbol>
+    <symbol id="i-chev-down" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></symbol>
   </defs></svg>
 
   <!-- ===== 侧栏 ===== -->
@@ -279,30 +282,95 @@
       </section>
 
       <!-- ============ 系统设置 ============ -->
-      <section id="view-settings" class="view flex flex-col gap-gutter">
-        <div class="bg-surface-container-lowest rounded-xl border border-outline-variant p-5">
-          <h3 class="font-bold mb-3 flex items-center gap-2"><svg class="ic text-primary"><use href="#i-cpu"/></svg>本地模型</h3>
-          <div id="modelBox"></div>
-        </div>
-        <div class="bg-surface-container-lowest rounded-xl border border-outline-variant p-5">
-          <h3 class="font-bold mb-3 flex items-center gap-2"><svg class="ic text-primary"><use href="#i-bell"/></svg>推送渠道（钉钉 / 飞书 / 企业微信）</h3>
-          <div id="channelsBox"></div>
-          <details class="mt-3">
-            <summary class="cursor-pointer text-primary text-sm">＋ 新增渠道</summary>
-            <div class="grid sm:grid-cols-2 gap-2 mt-3 max-w-xl">
-              <select id="chType" class="bg-white border border-outline-variant rounded-lg text-sm py-2 px-3">
-                <option value="dingtalk">钉钉</option><option value="feishu">飞书</option><option value="wecom">企业微信</option>
-              </select>
-              <input id="chName" placeholder="备注名，如：法务群" class="border border-outline-variant rounded-lg text-sm py-2 px-3">
-              <input id="chUrl" placeholder="群机器人 Webhook URL" class="border border-outline-variant rounded-lg text-sm py-2 px-3 sm:col-span-2">
-              <input id="chSecret" placeholder="加签密钥（钉钉/飞书可选）" class="border border-outline-variant rounded-lg text-sm py-2 px-3 sm:col-span-2">
-              <button id="chAdd" class="bg-primary text-white px-4 py-2 rounded-lg text-sm hover:bg-primary-container sm:col-span-2">保存渠道</button>
+      <section id="view-settings" class="view space-y-10">
+        <header>
+          <h2 class="text-2xl font-bold">系统设置</h2>
+          <p class="text-on-surface-variant mt-1">配置本地 AI 助手的行为与数据隐私策略。</p>
+        </header>
+
+        <!-- 模型配置 -->
+        <section>
+          <div class="flex items-center gap-3 mb-5">
+            <div class="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary"><svg class="ic"><use href="#i-cpu"/></svg></div>
+            <h3 class="text-lg font-bold">模型配置</h3>
+          </div>
+          <div class="bg-surface-container-lowest border border-outline-variant p-6 rounded-2xl">
+            <div id="modelBox" class="grid grid-cols-1 md:grid-cols-2 gap-8"></div>
+          </div>
+        </section>
+
+        <!-- 推送渠道 -->
+        <section>
+          <div class="flex items-center gap-3 mb-5">
+            <div class="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary"><svg class="ic"><use href="#i-bell"/></svg></div>
+            <h3 class="text-lg font-bold">推送渠道</h3>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="border border-outline-variant rounded-2xl bg-surface-container-lowest overflow-hidden hover:border-primary/50 transition-all" data-ch-card="dingtalk">
+              <div class="p-5 cursor-pointer flex items-center gap-4" onclick="toggleChannelCard('dingtalk')">
+                <div class="w-12 h-12 rounded-full flex items-center justify-center" style="background:#E6F4FF;color:#007FFF"><svg class="ic" style="width:24px;height:24px"><use href="#i-bell"/></svg></div>
+                <div class="flex-1"><h4 class="font-semibold">钉钉</h4><p class="text-xs text-on-surface-variant">群机器人 Webhook</p></div>
+                <svg class="ic text-on-surface-variant transition-transform" data-ch-chevron="dingtalk"><use href="#i-chev-down"/></svg>
+              </div>
+              <div class="hidden px-5 pb-5 border-t border-outline-variant pt-4 space-y-3 bg-surface-bright" data-ch-form="dingtalk">
+                <input data-ch-name="dingtalk" placeholder="备注名（可选，如：法务群）" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-white text-sm">
+                <input data-ch-url="dingtalk" placeholder="Webhook URL" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-white text-sm">
+                <input data-ch-secret="dingtalk" type="password" placeholder="加签密钥（可选）" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-white text-sm">
+                <div class="flex gap-2"><button onclick="saveChannel('dingtalk')" class="flex-1 bg-primary text-white py-2 rounded-lg text-sm font-semibold hover:bg-primary-container">保存</button>
+                  <button onclick="testChannelRaw('dingtalk')" class="flex-1 border border-primary text-primary py-2 rounded-lg text-sm font-semibold hover:bg-primary/5">测试发送</button></div>
+              </div>
             </div>
-          </details>
-        </div>
-        <div class="bg-surface-container-lowest rounded-xl border border-outline-variant p-5">
-          <h3 class="font-bold mb-3 flex items-center gap-2"><svg class="ic text-primary"><use href="#i-shield"/></svg>推送隐私（默认最小化，敏感字段不外发）</h3>
-          <div id="privacyBox"></div>
+            <div class="border border-outline-variant rounded-2xl bg-surface-container-lowest overflow-hidden hover:border-primary/50 transition-all" data-ch-card="feishu">
+              <div class="p-5 cursor-pointer flex items-center gap-4" onclick="toggleChannelCard('feishu')">
+                <div class="w-12 h-12 rounded-full flex items-center justify-center" style="background:#E8F8F2;color:#3370FF"><svg class="ic" style="width:24px;height:24px"><use href="#i-bell"/></svg></div>
+                <div class="flex-1"><h4 class="font-semibold">飞书</h4><p class="text-xs text-on-surface-variant">自定义机器人</p></div>
+                <svg class="ic text-on-surface-variant transition-transform" data-ch-chevron="feishu"><use href="#i-chev-down"/></svg>
+              </div>
+              <div class="hidden px-5 pb-5 border-t border-outline-variant pt-4 space-y-3 bg-surface-bright" data-ch-form="feishu">
+                <input data-ch-name="feishu" placeholder="备注名（可选）" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-white text-sm">
+                <input data-ch-url="feishu" placeholder="Webhook URL" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-white text-sm">
+                <input data-ch-secret="feishu" type="password" placeholder="签名密钥（可选）" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-white text-sm">
+                <div class="flex gap-2"><button onclick="saveChannel('feishu')" class="flex-1 bg-primary text-white py-2 rounded-lg text-sm font-semibold hover:bg-primary-container">保存</button>
+                  <button onclick="testChannelRaw('feishu')" class="flex-1 border border-primary text-primary py-2 rounded-lg text-sm font-semibold hover:bg-primary/5">测试发送</button></div>
+              </div>
+            </div>
+            <div class="border border-outline-variant rounded-2xl bg-surface-container-lowest overflow-hidden hover:border-primary/50 transition-all" data-ch-card="wecom">
+              <div class="p-5 cursor-pointer flex items-center gap-4" onclick="toggleChannelCard('wecom')">
+                <div class="w-12 h-12 rounded-full flex items-center justify-center" style="background:#F0F5FF;color:#1AAD19"><svg class="ic" style="width:24px;height:24px"><use href="#i-bell"/></svg></div>
+                <div class="flex-1"><h4 class="font-semibold">企业微信</h4><p class="text-xs text-on-surface-variant">群机器人</p></div>
+                <svg class="ic text-on-surface-variant transition-transform" data-ch-chevron="wecom"><use href="#i-chev-down"/></svg>
+              </div>
+              <div class="hidden px-5 pb-5 border-t border-outline-variant pt-4 space-y-3 bg-surface-bright" data-ch-form="wecom">
+                <input data-ch-name="wecom" placeholder="备注名（可选）" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-white text-sm">
+                <input data-ch-url="wecom" placeholder="Webhook URL（密钥已在 URL 中）" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-white text-sm">
+                <input data-ch-secret="wecom" type="password" placeholder="（企业微信无需密钥）" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-white text-sm">
+                <div class="flex gap-2"><button onclick="saveChannel('wecom')" class="flex-1 bg-primary text-white py-2 rounded-lg text-sm font-semibold hover:bg-primary-container">保存</button>
+                  <button onclick="testChannelRaw('wecom')" class="flex-1 border border-primary text-primary py-2 rounded-lg text-sm font-semibold hover:bg-primary/5">测试发送</button></div>
+              </div>
+            </div>
+          </div>
+          <div class="mt-5">
+            <h4 class="font-semibold text-sm text-on-surface-variant mb-2">已配置渠道</h4>
+            <div id="channelsBox" class="bg-surface-container-lowest border border-outline-variant rounded-2xl divide-y divide-outline-variant overflow-hidden"></div>
+          </div>
+        </section>
+
+        <!-- 隐私设置 -->
+        <section>
+          <div class="flex items-center gap-3 mb-5">
+            <div class="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary"><svg class="ic"><use href="#i-shield"/></svg></div>
+            <h3 class="text-lg font-bold">隐私设置 <span class="text-sm font-normal text-on-surface-variant">默认最小化，敏感字段不外发</span></h3>
+          </div>
+          <div id="privacyBox" class="bg-surface-container-lowest border border-outline-variant rounded-2xl divide-y divide-outline-variant overflow-hidden"></div>
+        </section>
+
+        <!-- 操作栏 -->
+        <div class="flex items-center justify-between gap-3 pt-5 border-t border-outline-variant">
+          <span class="text-sm text-on-surface-variant">开关与模型档位即时生效；线程数改动需点「保存更改」。</span>
+          <div class="flex gap-3">
+            <button id="settingsCancel" class="px-5 py-2 text-on-surface-variant font-semibold hover:bg-surface-container rounded-xl transition-colors">取消</button>
+            <button id="settingsSave" class="px-8 py-2.5 bg-primary text-white rounded-xl font-bold shadow-lg shadow-primary/20 hover:brightness-110 active:scale-95 transition-all flex items-center gap-2"><svg class="ic"><use href="#i-save"/></svg>保存更改</button>
+          </div>
         </div>
       </section>
     </div>
@@ -315,6 +383,6 @@
     <button id="retryFailedBtn" class="fab fab-danger" title="重试失败任务"><svg class="ic"><use href="#i-refresh"/></svg></button>
   </div>
 
-  <script src="/static/app.js?v=2"></script>
+  <script src="/static/app.js?v=3"></script>
 </body>
 </html>

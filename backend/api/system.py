@@ -28,6 +28,7 @@ def status():
         "tiers": {k: v["label"] for k, v in MODEL_REGISTRY.items()},
         "ocr_installed": ocr_installed,
         "n_threads": settings.n_threads,
+        "cpu_count": __import__("os").cpu_count() or 8,
         "scan_time": f"{settings.reminder_scan_hour:02d}:{settings.reminder_scan_minute:02d}",
         "lead_days": settings.reminder_lead_days,
         "privacy": {
@@ -62,3 +63,17 @@ def set_privacy(body: PrivacyBody):
         if v is not None:
             set_override(k, v)
     return {"ok": True}
+
+
+class ThreadsBody(BaseModel):
+    n_threads: int
+
+
+@router.post("/threads")
+def set_threads(body: ThreadsBody):
+    import os
+    n = max(1, min(os.cpu_count() or 16, body.n_threads))
+    set_override("n_threads", n)
+    from backend.llm.engine import reset_engine
+    reset_engine()  # 线程数变更，下次推理重载模型
+    return {"ok": True, "n_threads": n}

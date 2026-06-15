@@ -131,6 +131,23 @@ def add_channel(body: ChannelCreate):
     return {"id": cid}
 
 
+class ChannelTestRaw(BaseModel):
+    type: str
+    webhook_url: str
+    secret: str | None = None
+
+
+@router.post("/channels/test_raw")
+def test_channel_raw(body: ChannelTestRaw):
+    """保存前直接用填写的 Webhook 测试一次（不落库）。"""
+    if not body.webhook_url:
+        raise HTTPException(400, "请先填写 Webhook URL")
+    ok, detail = ch_mod.send(
+        {"type": body.type, "webhook_url": body.webhook_url, "secret": body.secret},
+        "【合同管理 Agent】测试推送，配置成功 ✅")
+    return {"ok": ok, "detail": detail}
+
+
 @router.put("/channels/{channel_id}")
 def update_channel(channel_id: int, body: ChannelUpdate):
     fields = {k: v for k, v in body.model_dump().items() if v is not None}

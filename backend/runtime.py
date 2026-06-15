@@ -13,6 +13,7 @@ OVERRIDABLE = {
     "desktop_notify": bool,
     "reminder_scan_hour": int,
     "reminder_scan_minute": int,
+    "n_threads": int,
 }
 
 
