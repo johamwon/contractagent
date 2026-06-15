@@ -39,6 +39,16 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="合同管理 Agent", version="0.1.0", lifespan=lifespan)
 
+
+@app.middleware("http")
+async def no_cache_static(request, call_next):
+    """前端为本地静态文件，禁缓存以便更新后立即生效（避免浏览器用旧 JS/CSS）。"""
+    resp = await call_next(request)
+    if request.url.path.startswith("/static") or request.url.path == "/":
+        resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    return resp
+
+
 app.include_router(contracts.router)
 app.include_router(reminders.router)
 app.include_router(system.router)

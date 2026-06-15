@@ -441,39 +441,101 @@ async function runReview(cid) {
 }
 
 // ================ 提醒看板 ================
+const NODE_ICON = { payment: "money", expiry: "clock", effective: "calendar", acceptance: "checkmark", delivery: "folder", warranty: "shield", notice: "bell", custom: "calendar", other: "calendar" };
+
 async function loadDashboard() {
-  const [items, pending] = await Promise.all([api("/api/reminders/dashboard"), api("/api/reminders/pending")]);
+  const [items, pending, channels, sys] = await Promise.all([
+    api("/api/reminders/dashboard"), api("/api/reminders/pending"), api("/api/channels"), api("/api/system"),
+  ]);
   updateNavPending(pending.length);
-  const box = $("#dashboard"); let html = "";
-  if (pending.length) {
-    html += `<div><h3 class="font-bold text-risk-medium mb-2 flex items-center gap-2">${icon("warning")} 待审核节点（${pending.length}）— 确认后才会提醒</h3>` +
-      pending.map(it => `<div class="flex items-center gap-3 bg-amber-50 border border-amber-200 rounded-lg p-3 mb-2 cursor-pointer hover:border-risk-medium" onclick="openDetail('${it.contract_id}')">
-        <div class="w-16 text-center text-xs font-bold text-white bg-risk-medium rounded py-1">${esc(it.node_type_label)}</div>
-        <div class="flex-1 text-sm"><b>${esc(it.contract_title || "")}</b> — ${esc(it.title)}
-          <span class="text-on-surface-variant">${it.has_date ? esc(it.node_date) : "日期待定"}</span>
-          ${it.note ? `<div class="text-xs text-on-surface-variant">${esc(it.note)}</div>` : ""}</div>
-        <button class="text-xs bg-primary text-white rounded px-2.5 py-1" onclick="event.stopPropagation();confirmNodeDash(${it.id})">确认</button></div>`).join("") + `</div>`;
-  }
-  if (!items.length && !pending.length) { box.innerHTML = emptyHint("暂无提醒节点。上传合同后小契会自动抽取到期/付款等核心事件（待审核）。"); return; }
-  const groups = { overdue: [], today: [], soon: [], later: [] };
-  for (const it of items) { const d = it.days_until; if (d < 0) groups.overdue.push(it); else if (d === 0) groups.today.push(it); else if (d <= 30) groups.soon.push(it); else groups.later.push(it); }
-  const G = [["overdue", "已逾期", "text-error-red"], ["today", "今天", "text-risk-medium"], ["soon", "30 天内", "text-risk-medium"], ["later", "更远", "text-success-green"]];
-  html += G.filter(([k]) => groups[k].length).map(([k, name, cls]) =>
-    `<div><h3 class="font-bold mb-2">${name}（${groups[k].length}）</h3>` + groups[k].map(it => {
-      const d = it.days_until, dt = d < 0 ? `${-d}天前` : d === 0 ? "今天" : `${d}天`;
-      return `<div class="flex items-center gap-3 bg-surface-container-lowest border border-outline-variant rounded-lg p-3 mb-2 cursor-pointer hover:border-primary" onclick="openDetail('${it.contract_id}')">
-        <div class="w-16 text-center font-bold ${cls}">${dt}</div>
-        <div class="flex-1 text-sm"><b>${esc(it.contract_title || "")}</b> — ${esc(it.title)} <span class="text-on-surface-variant">${esc(it.node_date)}</span></div></div>`;
-    }).join("") + `</div>`).join("");
-  box.innerHTML = html;
+  renderPendingCards(pending);
+  renderConfirmedGroups(items);
+  renderChannelStatus(channels, sys);
+  renderInsight(items, pending);
 }
+
+function renderPendingCards(pending) {
+  const sec = $("#pendingSection"), box = $("#pendingScroll");
+  $("#pendingCount").textContent = pending.length ? `（${pending.length}）` : "";
+  if (!pending.length) { sec.style.display = "none"; return; }
+  sec.style.display = "";
+  box.innerHTML = pending.map(it => `<div class="min-w-[300px] snap-start glass-card p-5 rounded-2xl flex flex-col justify-between hover:shadow-xl transition-all">
+    <div>
+      <div class="flex justify-between items-start mb-3">
+        <span class="bg-primary-fixed text-on-primary-fixed-variant px-2 py-1 rounded text-xs font-bold">${esc(it.node_type_label)}</span>
+        <span class="text-risk-medium font-semibold flex items-center gap-1 text-sm">${icon("calendar", "w-[14px] h-[14px]")} ${it.has_date ? esc(it.node_date) : "待定"}</span></div>
+      <h4 class="font-semibold cursor-pointer hover:text-primary truncate" onclick="openDetail('${it.contract_id}')">${esc(it.contract_title || "")}</h4>
+      <p class="text-sm text-on-surface-variant mt-1 line-clamp-2">${esc(it.title)}${it.note ? " · " + esc(it.note) : ""}</p></div>
+    <div class="mt-5 flex gap-2">
+      <button class="flex-1 bg-primary text-white py-2 rounded-lg text-sm font-semibold hover:brightness-110 active:scale-95 transition-all" onclick="confirmNodeDash(${it.id})">确认节点</button>
+      <button class="flex-1 border border-outline-variant text-on-surface-variant py-2 rounded-lg text-sm font-semibold hover:bg-white transition-all" onclick="editNodeDate(${it.id})">修改日期</button></div></div>`).join("");
+}
+
+function confirmedRow(it) {
+  const d = it.days_until, urgent = d <= 7;
+  const avatar = urgent ? "bg-error-container text-on-error-container" : "bg-secondary-container text-on-secondary-container";
+  const pill = d < 0 ? `<span class="text-error-red font-bold text-xs bg-error-container/30 px-3 py-1 rounded-full whitespace-nowrap">逾期 ${-d} 天</span>`
+    : d === 0 ? `<span class="text-error-red font-bold text-xs bg-error-container/30 px-3 py-1 rounded-full whitespace-nowrap">今天到期</span>`
+      : urgent ? `<span class="text-error-red font-bold text-xs bg-error-container/30 px-3 py-1 rounded-full whitespace-nowrap">剩 ${d} 天</span>`
+        : `<span class="text-on-surface-variant text-sm whitespace-nowrap">${esc(it.node_date)}</span>`;
+  return `<div class="p-4 flex items-center justify-between gap-3 hover:bg-surface-container-low transition-colors cursor-pointer" onclick="openDetail('${it.contract_id}')">
+    <div class="flex items-center gap-4 min-w-0">
+      <div class="w-10 h-10 rounded-lg ${avatar} flex items-center justify-center shrink-0">${icon(NODE_ICON[it.node_type] || "calendar")}</div>
+      <div class="min-w-0"><p class="font-semibold text-on-surface truncate">${esc(it.contract_title || "")} — ${esc(it.title)}</p>
+        <p class="text-xs text-on-surface-variant">${esc(it.node_date)} · ${esc(it.node_type_label)}</p></div></div>
+    ${pill}</div>`;
+}
+function renderConfirmedGroups(items) {
+  const box = $("#dashboard");
+  if (!items.length) { box.innerHTML = emptyHint("暂无已确认提醒。确认上方待审核节点后会出现在这里。"); return; }
+  const g = { overdue: [], week: [], month: [], later: [] };
+  for (const it of items) { const d = it.days_until; if (d < 0) g.overdue.push(it); else if (d <= 7) g.week.push(it); else if (d <= 30) g.month.push(it); else g.later.push(it); }
+  const G = [["overdue", "已逾期", "text-error-red", "warning"], ["week", "本周到期", "text-error-red", "warning"], ["month", "30 天内", "text-risk-medium", "calendar"], ["later", "更远", "text-on-surface-variant", "clock"]];
+  box.innerHTML = G.filter(([k]) => g[k].length).map(([k, name, cls, ic]) =>
+    `<div class="space-y-2"><div class="flex items-center gap-2 ${cls} font-bold">${icon(ic)}<span>${name}（${g[k].length}）</span></div>
+      <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl divide-y divide-outline-variant overflow-hidden">${g[k].map(confirmedRow).join("")}</div></div>`).join("");
+}
+
+function renderChannelStatus(channels, sys) {
+  const box = $("#channelStatus");
+  const rows = channels.length ? channels.map(c => `<div class="flex items-center justify-between p-3 bg-surface-container-low rounded-xl">
+    <div class="flex items-center gap-2 text-sm font-medium">${icon("bell", "text-on-surface-variant")} ${CH_NAME[c.type] || c.type}${c.name ? " · " + esc(c.name) : ""}</div>
+    <span class="h-2.5 w-2.5 rounded-full ${c.enabled ? "bg-success-green" : "bg-outline-variant"}"></span></div>`).join("")
+    : `<p class="text-sm text-on-surface-variant">未配置渠道，去「系统设置」添加钉钉 / 飞书 / 企微 Webhook。</p>`;
+  box.innerHTML = rows + `<p class="text-xs text-on-surface-variant flex items-center gap-1 pt-1">${icon("clock", "w-[14px] h-[14px]")} 下次自动扫描：每日 ${sys.scan_time || "09:00"}</p>`;
+}
+
+function renderInsight(items, pending) {
+  const overdue = items.filter(i => i.days_until < 0).length;
+  const soon = items.filter(i => i.days_until >= 0 && i.days_until <= 30).length;
+  let t = `当前 <b class="text-primary">${items.length}</b> 个已确认提醒、<b class="text-risk-medium">${pending.length}</b> 个待审核。`;
+  if (overdue) t += ` 其中 <b class="text-error-red">${overdue}</b> 个已逾期，建议尽快处理。`;
+  else if (soon) t += ` 30 天内有 <b class="text-error-red">${soon}</b> 个到期，建议提前准备审批材料。`;
+  else t += ` 近期没有紧迫节点，状态良好 ✅`;
+  if (pending) t += ` 还有 ${pending.length} 个自动抽取节点等你确认。`;
+  $("#aiInsight").innerHTML = t;
+}
+
 async function confirmNodeDash(id) { await jpost(`/api/nodes/${id}/confirm`); Bot.happy("确认啦～"); loadDashboard(); }
+async function editNodeDate(id) {
+  const v = prompt("修改节点日期（格式 YYYY-MM-DD，留空表示待定）：");
+  if (v === null) return;
+  await jput(`/api/nodes/${id}`, { node_date: v.trim() }); Bot.happy("日期改好啦～"); loadDashboard();
+}
 function updateNavPending(n) { const b = $("#navPending"); if (!b) return; if (n > 0) { b.textContent = n; b.style.display = ""; } else b.style.display = "none"; }
+Object.assign(window, { editNodeDate });
+
+$("#scrollLeft").onclick = () => $("#pendingScroll").scrollBy({ left: -340, behavior: "smooth" });
+$("#scrollRight").onclick = () => $("#pendingScroll").scrollBy({ left: 340, behavior: "smooth" });
 $("#scanBtn").onclick = async () => {
   const r = $("#scanResult"); r.innerHTML = `<span class="spinner"></span> 扫描中…`;
   Bot.think("我去挨个看有没有快到期的…");
-  try { const s = await jpost("/api/reminders/scan"); r.textContent = `检查 ${s.checked} 个节点，触发 ${s.fired}，推送成功 ${s.sent}，失败 ${s.failed}`; Bot.happy(s.fired ? `扫完啦，提醒了 ${s.fired} 个节点～` : "扫完啦，暂时没有要提醒的～"); }
-  catch (err) { r.textContent = "扫描失败：" + err.message; Bot.sad("扫描没成功"); }
+  try {
+    const s = await jpost("/api/reminders/scan");
+    r.textContent = `检查 ${s.checked} 个节点，触发 ${s.fired}，推送成功 ${s.sent}，失败 ${s.failed}`;
+    Bot.happy(s.fired ? `扫完啦，提醒了 ${s.fired} 个节点～` : "扫完啦，暂时没有要提醒的～");
+    loadDashboard();
+  } catch (err) { r.textContent = "扫描失败：" + err.message; Bot.sad("扫描没成功"); }
 };
 
 // ================ 设置 ================
