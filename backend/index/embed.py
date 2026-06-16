@@ -73,10 +73,15 @@ def get_dim() -> int:
     return _dim  # type: ignore[return-value]
 
 
-def embed_texts(texts: list[str]) -> list[list[float]]:
+def embed_texts(texts: list[str], batch_size: int = 64) -> list[list[float]]:
     with _lock:
         _load()
-    return [list(map(float, v)) for v in _model.embed(texts)]  # type: ignore[union-attr]
+    # 分批嵌入，降低大合同（数百块）的内存峰值
+    out: list[list[float]] = []
+    for i in range(0, len(texts), batch_size):
+        for v in _model.embed(texts[i:i + batch_size]):  # type: ignore[union-attr]
+            out.append(list(map(float, v)))
+    return out
 
 
 def embed_query(text: str) -> list[float]:

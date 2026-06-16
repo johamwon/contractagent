@@ -7,6 +7,9 @@ import json
 import uuid
 from typing import Any, Optional
 
+from backend.crypto import decrypt_field, encrypt_field
+from backend.sqlsafe import (CHANNEL_COLUMNS, CONTRACT_COLUMNS, NODE_COLUMNS,
+                             ensure_columns)
 from backend.store.db import get_conn
 
 
@@ -38,6 +41,7 @@ def update_contract(cid: str, **fields: Any) -> None:
     if not fields:
         return
     fields["updated_at"] = "now"
+    ensure_columns(fields, CONTRACT_COLUMNS)
     cols, vals = [], []
     for k, v in fields.items():
         if k == "updated_at":
@@ -155,6 +159,7 @@ def update_node(node_id: int, **fields: Any) -> None:
         return
     if "lead_days" in fields and isinstance(fields["lead_days"], list):
         fields["lead_days"] = json.dumps(fields["lead_days"])
+    ensure_columns(fields, NODE_COLUMNS)
     cols = [f"{k} = ?" for k in fields]
     with get_conn() as c:
         c.execute(f"UPDATE reminder_nodes SET {', '.join(cols)} WHERE id = ?",
@@ -216,9 +221,19 @@ def add_channel(type_: str, name: str, webhook_url: str, secret: str | None = No
     with get_conn() as c:
         cur = c.execute(
             "INSERT INTO channels(type, name, webhook_url, secret) VALUES (?,?,?,?)",
-            (type_, name, webhook_url, secret),
+            (type_, name, encrypt_field(webhook_url), encrypt_field(secret)),
         )
         return cur.lastrowid
+
+
+def _decrypt_channel(d: Optional[dict]) -> Optional[dict]:
+    """读取后解密敏感字段（webhook_url/secret）。明文/旧数据原样返回。"""
+    if d is not None:
+        if "webhook_url" in d:
+            d["webhook_url"] = decrypt_field(d["webhook_url"])
+        if "secret" in d:
+            d["secret"] = decrypt_field(d["secret"])
+    return d
 
 
 def list_channels(only_enabled: bool = False) -> list[dict]:
@@ -227,17 +242,23 @@ def list_channels(only_enabled: bool = False) -> list[dict]:
         sql += " WHERE enabled = 1"
     sql += " ORDER BY id"
     with get_conn() as c:
-        return _rows(c.execute(sql).fetchall())
+        return [_decrypt_channel(r) for r in _rows(c.execute(sql).fetchall())]
 
 
 def get_channel(channel_id: int) -> Optional[dict]:
     with get_conn() as c:
-        return _row(c.execute("SELECT * FROM channels WHERE id = ?", (channel_id,)).fetchone())
+        return _decrypt_channel(
+            _row(c.execute("SELECT * FROM channels WHERE id = ?", (channel_id,)).fetchone()))
 
 
 def update_channel(channel_id: int, **fields: Any) -> None:
     if not fields:
         return
+    ensure_columns(fields, CHANNEL_COLUMNS)
+    fields = {**fields}
+    for k in ("webhook_url", "secret"):
+        if k in fields:
+            fields[k] = encrypt_field(fields[k])
     cols = [f"{k} = ?" for k in fields]
     with get_conn() as c:
         c.execute(f"UPDATE channels SET {', '.join(cols)} WHERE id = ?",

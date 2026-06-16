@@ -56,9 +56,15 @@ class Settings(BaseSettings):
     # 服务
     host: str = "127.0.0.1"
     port: int = 8800
+    # 访问控制:本机(127.0.0.1/::1)始终放行;若绑定到 0.0.0.0 被外部访问,
+    # 需配置此 token(环境变量 CA_ACCESS_TOKEN)并在请求头 X-Access-Token 携带;
+    # 未配置则拒绝一切外部访问(避免误暴露)。
+    access_token: str = ""
 
     # LLM
     model_tier: ModelTier = "3b"
+    # 配置后改用 OpenAI 兼容 API（如 llama-server：http://127.0.0.1:8080/v1），替代进程内 llama-cpp-python
+    llm_server_url: str = ""
     n_threads: int = Field(default=max(1, (os.cpu_count() or 4) // 2),
                            description="llama.cpp 线程数，默认物理核数(逻辑核/2)")
     temperature: float = 0.1            # 抽取/审查要稳，低温

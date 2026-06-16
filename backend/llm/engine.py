@@ -69,6 +69,40 @@ class LlamaEngine:
         return _loads_lenient(text)
 
 
+class OpenAIEngine:
+    """通过 OpenAI 兼容 HTTP API（如 llama-server）推理。与 LlamaEngine 接口一致。"""
+
+    tier = "server"
+
+    def __init__(self, base_url: str):
+        self.base_url = base_url.rstrip("/")
+
+    def _post(self, payload: dict) -> str:
+        import httpx
+        # MiniCPM-V/Qwen3 默认开启 thinking，会在正文前输出 <think>；抽取/审查/问答需纯净输出，关掉。
+        payload.setdefault("chat_template_kwargs", {"enable_thinking": False})
+        r = httpx.post(f"{self.base_url}/chat/completions", json=payload, timeout=600.0)
+        r.raise_for_status()
+        return r.json()["choices"][0]["message"]["content"].strip()
+
+    def chat(self, messages: list[dict], temperature: float | None = None,
+             max_tokens: int | None = None) -> str:
+        return self._post({
+            "messages": messages,
+            "temperature": settings.temperature if temperature is None else temperature,
+            "max_tokens": max_tokens or settings.max_tokens,
+        })
+
+    def chat_json(self, messages: list[dict], max_tokens: int | None = None) -> dict:
+        text = self._post({
+            "messages": messages,
+            "temperature": 0.0,
+            "max_tokens": max_tokens or settings.max_tokens,
+            "response_format": {"type": "json_object"},
+        })
+        return _loads_lenient(text)
+
+
 def _loads_lenient(text: str) -> dict:
     try:
         return json.loads(text)
@@ -84,8 +118,14 @@ def _loads_lenient(text: str) -> dict:
     return {}
 
 
-def get_engine() -> LlamaEngine:
+def get_engine():
     global _engine
+    if settings.llm_server_url:
+        with _lock:
+            if _engine is None or getattr(_engine, "tier", None) != "server":
+                _engine = OpenAIEngine(settings.llm_server_url)
+                log.info("使用 OpenAI 兼容后端：%s", settings.llm_server_url)
+        return _engine
     tier = _current_tier()
     with _lock:
         if _engine is None or _engine.tier != tier:
@@ -111,7 +151,9 @@ def reset_engine() -> None:
 
 
 def engine_ready() -> bool:
-    """模型文件是否已就绪（不触发加载）。"""
+    """模型/后端是否就绪（不触发加载）。"""
+    if settings.llm_server_url:
+        return True
     tier = _current_tier()
     meta = MODEL_REGISTRY[tier]
     return (settings.model_path.parent / meta["filename"]).exists()
