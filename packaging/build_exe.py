@@ -36,8 +36,23 @@ IGNORE_DIRS = {"__pycache__", ".git", ".venv", "data", "node_modules", "packagin
 IGNORE_SUFFIXES = {".pyc", ".pyo"}
 
 
+def _fix_encoding() -> None:
+    # Windows runner 默认 stdout/stderr 为 cp1252，无法编码中文日志，强制切到 UTF-8。
+    for stream in (sys.stdout, sys.stderr):
+        reconf = getattr(stream, "reconfigure", None)
+        if callable(reconf):
+            try:
+                reconf(encoding="utf-8")
+            except Exception:  # noqa: BLE001
+                pass
+
+
 def _log(msg: str) -> None:
-    print("[build_exe] " + msg)
+    line = "[build_exe] " + msg
+    try:
+        print(line)
+    except UnicodeEncodeError:
+        print(line.encode("utf-8", "replace").decode("ascii", "replace"))
 
 
 def _download(url: str, dest: Path) -> None:
@@ -130,6 +145,7 @@ def main() -> None:
     ap.add_argument("--embed-url", default=None, help="可嵌入 Python zip 的直接下载地址")
     args = ap.parse_args()
 
+    _fix_encoding()
     BUNDLE.mkdir(parents=True, exist_ok=True)
     _copy_app_src()
     _prepare_embed(args.pyver, args.embed_url)
