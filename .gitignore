@@ -22,3 +22,10 @@ logs/
 tmp/
 .DS_Store
 Thumbs.db
+
+# 方案B：PyInstaller 构建产物
+*.spec
+packaging/_bundle/
+packaging/build/
+packaging/dist/
+packaging/__pycache__/

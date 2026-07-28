@@ -1,0 +1,33 @@
+# ============================================================================
+# CD：打标签发布时，构建「方案B」单文件 exe 并附加到 GitHub Release。
+#
+# 用法：本地打标签并推送即可触发，例如
+#   git tag v0.1.0
+#   git push origin v0.1.0
+# 产物 ContractAgent.exe 会出现在对应 Release 的 Assets 里。
+# ============================================================================
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安装 PyInstaller
+        run: python -m pip install -U pip pyinstaller
+      - name: 构建单文件 exe 安装器（方案B）
+        run: python packaging/build_exe.py
+      - name: 发布到 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: packaging/dist/ContractAgent.exe
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

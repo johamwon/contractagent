@@ -26,6 +26,18 @@
 
 ## 安装（一次性）
 
+### 方式一：一键安装（推荐，Windows 双击即用）
+
+1. 确认已安装 **Python 3.12**（[官网下载](https://www.python.org/downloads/)，勾选 Add to PATH）。
+2. **双击 `setup_gui.py`**（或 `pyw setup_gui.py`）—— 弹出**窗口化安装向导**：创建虚拟环境 → 安装依赖（含 llama.cpp CPU 轮子、PaddleOCR）→ **在窗口内下载本地 LLM 模型（GGUF，约 2GB）到 `data/models`** → 预热中文向量模型（bge）。全程图形界面，无黑框控制台。
+   - 想用更高质量模型：先用编辑器打开 `setup_gui.py`，把 `--tier 3b` 改成 `7b`，或在安装后用设置页切换。
+3. 安装完成后点向导里的「启动应用」，或**双击 `start.bat` / 桌面快捷方式**即可使用（自动打开浏览器 http://127.0.0.1:8800）。
+
+> 控制台版备选：`install.bat`（逻辑同窗口向导，但走命令行黑框）。
+> 一键兜底：`launcher.py` / 桌面快捷方式会在环境或模型缺失时自动弹出上面的窗口化安装向导，之后无控制台启动服务。
+
+### 方式二：手动安装
+
 环境：Windows + Python 3.12（项目用独立虚拟环境 `.venv`）。
 
 ```powershell
@@ -81,7 +93,7 @@ py -3.12 -m venv .venv
 ## 运行
 
 ```powershell
-# 方式一：双击 start.bat
+# 方式一（推荐）：双击 start.bat  —— 首次会自动装环境/下载模型，之后直接启动
 # 方式二：
 .\start.ps1
 # 方式三：
@@ -156,3 +168,53 @@ tests/               冒烟与端到端测试
 .\.venv\Scripts\python.exe tests\smoke.py        # 导入/接口/单元
 .\.venv\Scripts\python.exe tests\e2e_index.py    # 解析→向量→检索
 ```
+
+## 分发打包（生成 Windows 安装包）
+
+把项目封成一个可分发的一键安装包（`.exe`），最終用户双击安装后，通过桌面/开始菜单的
+**合同管理Agent** 快捷方式即可一键使用；模型仍在用户本机首次运行时下载。
+
+```powershell
+# 1) 安装 Inno Setup：https://jrsoftware.org/isdl.php
+# 2) 双击 packaging\contractagent.iss，或：
+packaging\build_installer.bat
+# 产物：packaging\out\ContractAgent-Setup.exe
+```
+
+打包行为：
+- 安装到当前用户目录 `C:\Users\<你>\AppData\Local\ContractAgent`（**免管理员**）。
+- 仅打包**源码 + 窗口化脚本**（`setup_gui.py` / `launcher.py` / `run_hidden.vbs`），不内置 2GB 模型、不内置 `.venv`（避免安装包过大）。
+- 桌面/开始菜单快捷方式 → `run_hidden.vbs`（经 `wscript` 无窗口运行 `pyw launcher.py`）：首次启动自动弹出**窗口化安装向导并下载模型**，之后后台无控制台启动服务。
+- 安装器末尾提供可选勾选「立即窗口化安装依赖并下载本地模型」（默认不勾选，可联网时跳过、首次启动再下）。
+- 卸载时清理整个安装目录（含运行时 `data/`、`.venv`）。
+
+> 想改默认模型档位（3B/7B）或下载镜像：见「配置」一节的 `model_tier` 与 `HF_ENDPOINT`；
+> 也可让用户安装后在设置页切换，或运行 `install.bat 7b` 重新下载。
+
+### 方案B：单文件 exe 安装器（免预装 Python，推荐分发）
+
+适合「对方电脑完全没有 Python」的场景：一个 `ContractAgent.exe` 双击即用，**内置便携 Python**，
+安装向导全程窗口化（含模型下载），无需用户先装 Python、无黑框控制台。
+
+构建（开发者侧，需 `pip install pyinstaller`）：
+
+```powershell
+python packaging/build_exe.py
+# 产物：packaging\dist\ContractAgent.exe  （约几十 MB，不含 2GB 模型与依赖）
+```
+
+构建时会自动：
+1. 组装 `packaging/_bundle/app_src`（应用源码：backend / scripts / frontend / requirements.txt / setup_gui.py）；
+2. 下载官方「可嵌入 Python 3.12」（`python-embed.zip`）与 `get-pip.py` 内置进 exe；
+3. PyInstaller 冻结成 `--onefile --windowed` 的 `ContractAgent.exe`。
+
+最终用户侧：
+1. 双击 `ContractAgent.exe` —— **首次运行**自动把内置便携 Python + 应用源码解压到
+   `%LOCALAPPDATA%\ContractAgent`，并在窗口化向导里安装依赖、下载模型（约 2GB）。
+2. 安装完成后点「启动应用」；之后再次双击 exe 会直接进入「已就绪」窗口（启动 / 重装换模型）。
+3. 依赖与模型全部落在用户本机（`%LOCALAPPDATA%\ContractAgent\python`、`...\app\data\models`），
+   不随 exe 分发，卸载直接删该目录即可。
+
+> 方案B 与方案A 二选一即可：方案A 用 Inno Setup 生成传统安装包（需用户机有 Python）；
+> 方案B 用 PyInstaller 生成单文件 exe（用户机无需 Python）。两者首次运行都会窗口化下载模型。
+
