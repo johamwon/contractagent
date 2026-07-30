@@ -64,8 +64,9 @@ class Installer:
         self.running = False
 
         root.title("合同管理Agent · 安装向导")
-        root.geometry("640x520")
-        root.resizable(False, False)
+        root.geometry("680x680")
+        root.minsize(680, 560)
+        root.resizable(False, True)
         try:
             root.tk.call("tk", "scaling", 1.4)
         except tk.TclError:
@@ -110,15 +111,10 @@ class Installer:
         self.bar = ttk.Progressbar(root, mode="indeterminate")
         self.bar.pack(fill="x", padx=16, pady=(10, 4))
 
-        # 日志
-        self.log_box = scrolledtext.ScrolledText(
-            root, height=11, font=("Consolas", 9),
-            state="disabled", bg="#0d1117", fg="#d6deeb")
-        self.log_box.pack(fill="both", expand=True, padx=16, pady=6)
-
-        # 按钮
+        # 按钮（先于日志区 pack 到窗口底部：即使高 DPI 缩放下内容超高，
+        # 被压缩的也是日志区，按钮始终可见）
         btn_frame = tk.Frame(root)
-        btn_frame.pack(fill="x", padx=16, pady=(0, 12))
+        btn_frame.pack(side="bottom", fill="x", padx=16, pady=(0, 12))
         self.btn_start = tk.Button(btn_frame, text="开始安装", width=12,
                                    command=self.on_start, font=("Microsoft YaHei", 10))
         self.btn_start.pack(side="left")
@@ -131,6 +127,12 @@ class Installer:
         self.btn_exit = tk.Button(btn_frame, text="退出", width=12,
                                   command=root.destroy, font=("Microsoft YaHei", 10))
         self.btn_exit.pack(side="right", padx=8)
+
+        # 日志
+        self.log_box = scrolledtext.ScrolledText(
+            root, height=11, font=("Consolas", 9),
+            state="disabled", bg="#0d1117", fg="#d6deeb")
+        self.log_box.pack(fill="both", expand=True, padx=16, pady=6)
 
         root.protocol("WM_DELETE_WINDOW", self.on_cancel)
 
