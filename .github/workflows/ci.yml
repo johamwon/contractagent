@@ -1,7 +1,7 @@
 # ============================================================================
 # CI：语法检查 + 冒烟测试 + 构建「方案B」单文件 exe 安装器
 #
-# 触发：push 到 feat/hardening-tests-llama-server 或 master；对 master 的 PR。
+# 触发：push 到 feat/hardening-tests-llama-server 或 main；对 main 的 PR。
 # 说明：
 #   - lint        : 全量 py_compile，确保无语法错误（无需装重依赖）。
 #   - test        : 在 Ubuntu 上装齐依赖后跑 tests/smoke.py（导入+FastAPI+纯逻辑单测，
@@ -12,9 +12,9 @@ name: CI
 
 on:
   push:
-    branches: [feat/hardening-tests-llama-server, master]
+    branches: [feat/hardening-tests-llama-server, main]
   pull_request:
-    branches: [master]
+    branches: [main]
 
 jobs:
   lint:
