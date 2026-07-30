@@ -9,6 +9,7 @@ import re
 from typing import Optional
 
 from backend.llm.engine import get_engine
+from backend.textutil import sample_head_mid_tail
 
 log = logging.getLogger(__name__)
 
@@ -67,11 +68,8 @@ _INSTRUCTION = """请从下面的合同原文中抽取字段，严格输出 JSON
 
 
 def _truncate(full_text: str) -> str:
-    if len(full_text) <= MAX_EXTRACT_CHARS:
-        return full_text
-    head = full_text[: MAX_EXTRACT_CHARS - 1500]
-    tail = full_text[-1500:]
-    return f"{head}\n……（中间内容略）……\n{tail}"
+    # 头/中/尾三段采样，避免长合同丢失中部关键条款（付款计划/违约/质保等）
+    return sample_head_mid_tail(full_text, MAX_EXTRACT_CHARS)
 
 
 def _norm_ws(s: str) -> str:

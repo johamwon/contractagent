@@ -41,6 +41,9 @@ python-dateutil>=2.9
 # ---- 桌面通知 (Windows, 可选) ----
 winotify>=1.1 ; sys_platform == "win32"
 
+# ---- 敏感字段加密（Webhook 凭据 at-rest；未安装则自动降级为明文） ----
+cryptography>=42.0
+
 # ---- 模型下载 ----
 huggingface-hub>=0.24
 modelscope>=1.18          # 魔搭：国内下 Qwen GGUF 最稳的源（download_model.py 默认）

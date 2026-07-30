@@ -61,4 +61,5 @@ def ingest_contract(contract_id: str) -> None:
         log.info("合同入库完成：%s", contract_id)
     except Exception as e:  # noqa: BLE001
         log.exception("合同入库失败：%s", contract_id)
-        repo.update_contract(contract_id, status="error", progress=None, error=str(e)[:500])
+        repo.update_contract(contract_id, status="error", progress=None,
+                             error=f"{type(e).__name__}: {e}"[:500])

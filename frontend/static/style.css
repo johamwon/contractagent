@@ -10,9 +10,10 @@
   --border: #c3c6d7;
 }
 
-/* 视图切换 */
-.view { display: none; }
-.view.active { display: block; }
+/* 视图切换：非激活视图强制隐藏。!important 用于覆盖个别 view 自带的
+   tailwind display 类（如 #view-contracts 的 flex），否则切到详情/看板/
+   设置时合同管理视图不会消失。激活视图保留自身 display（flex/block）。 */
+.view:not(.active) { display: none !important; }
 
 /* 内联 SVG 图标 */
 .ic { width: 1.15em; height: 1.15em; display: inline-block; vertical-align: middle;
