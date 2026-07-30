@@ -1,0 +1,67 @@
+# ============================================================================
+# CD：打标签发布时，构建「方案B」单文件 exe 并附加到 GitHub Release。
+#
+# 用法：本地打标签并推送即可触发，例如
+#   git tag v0.1.0
+#   git push origin v0.1.0
+# 产物 ContractAgent.exe + ContractAgent.exe.sha256 会出现在对应 Release 的 Assets 里，
+# 并附带来自 RELEASE_NOTES.md 的安装说明。
+# ============================================================================
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+# 创建 Release 需要 GITHUB_TOKEN 对 contents 的写权限（默认只读，会触发 403）。
+permissions:
+  contents: write
+
+jobs:
+  build-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安装 PyInstaller
+        run: python -m pip install -U pip pyinstaller
+      - name: 构建单文件 exe 安装器（方案B）
+        run: python packaging/build_exe.py
+      - name: 计算 SHA256 校验和并生成发布说明
+        shell: python
+        run: |
+          import hashlib, pathlib
+          exe = pathlib.Path("packaging/dist/ContractAgent.exe")
+          sha = hashlib.sha256(exe.read_bytes()).hexdigest()
+          pathlib.Path("packaging/dist/ContractAgent.exe.sha256").write_text(
+              "ContractAgent.exe SHA256:\n" + sha + "\n", encoding="utf-8")
+          notes = "\n".join([
+              "# 合同管理 Agent - 单文件安装器（方案B）",
+              "",
+              "## 使用",
+              "1. 下载 `ContractAgent.exe`（约几十 MB，已内置便携 Python，无需本机预装 Python）。",
+              "2. 双击运行：首次会自动把便携 Python + 应用源码解压到 `%LOCALAPPDATA%\\ContractAgent`，",
+              "   并在**窗口化向导**中安装依赖、下载本地模型（约 2GB，请保持联网）。",
+              "3. 安装完成后点「启动应用」；之后再次双击进入「已就绪」窗口（启动 / 重装换模型）。",
+              "4. 依赖与模型全部落在本机（`%LOCALAPPDATA%\\ContractAgent\\python`、`...\\app\\data\\models`），",
+              "   卸载直接删除该目录即可。",
+              "",
+              "## 校验",
+              "下载后可校验完整性：",
+              "- Windows：`certutil -hashfile ContractAgent.exe SHA256`",
+              "- Linux/macOS：`sha256sum ContractAgent.exe`",
+              "并与 `ContractAgent.exe.sha256` 中的值比对。",
+          ])
+          pathlib.Path("RELEASE_NOTES.md").write_text(notes + "\n", encoding="utf-8")
+      - name: 发布到 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            packaging/dist/ContractAgent.exe
+            packaging/dist/ContractAgent.exe.sha256
+          body_path: RELEASE_NOTES.md
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

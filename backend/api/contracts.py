@@ -1,23 +1,29 @@
 """合同相关接口：上传 / 列表 / 详情 / 删除 / 重抽取 / 原文 / 问答 / 检索。"""
 from __future__ import annotations
 
+import logging
 import shutil
+import threading
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
+from backend import jobs
 from backend.config import CONTRACTS_DIR
 from backend.llm.extract import FIELD_LABELS
 from backend.parsing.extract import DOCX_EXT, IMG_EXT, PDF_EXT, detect_file_type
+from backend.pathsafe import resolve_dir
 from backend.pipeline import ingest_contract
 from backend.store import repo
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/contracts", tags=["contracts"])
 
 ALLOWED_EXT = PDF_EXT | DOCX_EXT | IMG_EXT
+MAX_IMPORT_FILES = 2000   # 单次文件夹导入文件数上限,防止误扫巨大目录卡死
 
 
 class QARequest(BaseModel):
@@ -34,7 +40,7 @@ class NodeCreate(BaseModel):
 
 
 @router.post("/upload")
-async def upload(background: BackgroundTasks, file: UploadFile = File(...)):
+async def upload(file: UploadFile = File(...)):
     ext = Path(file.filename or "").suffix.lower()
     if ext not in ALLOWED_EXT:
         raise HTTPException(400, f"不支持的文件类型：{ext or '未知'}（支持 PDF/DOCX/图片）")
@@ -48,7 +54,7 @@ async def upload(background: BackgroundTasks, file: UploadFile = File(...)):
         cid, file.filename or f"{cid}{ext}", str(stored),
         detect_file_type(file.filename or ""),
     )
-    background.add_task(ingest_contract, cid)
+    jobs.submit(ingest_contract, cid)
     return {"id": cid, "status": "new"}
 
 
@@ -68,11 +74,23 @@ class FolderImport(BaseModel):
 
 
 @router.post("/import_folder")
-def import_folder(body: FolderImport, background: BackgroundTasks):
-    root = Path(body.path.strip().strip('"'))
+def import_folder(body: FolderImport):
+    try:
+        root = resolve_dir(body.path)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     if not root.is_dir():
         raise HTTPException(400, f"文件夹不存在：{root}")
-    found = [p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in ALLOWED_EXT]
+    log.info("文件夹导入请求：%s", root)
+
+    # 边遍历边计数，命中上限即止，避免巨大目录一次性收集卡死
+    found: list[Path] = []
+    for p in root.rglob("*"):
+        if p.is_file() and p.suffix.lower() in ALLOWED_EXT:
+            found.append(p)
+            if len(found) > MAX_IMPORT_FILES:
+                raise HTTPException(
+                    400, f"匹配文件超过 {MAX_IMPORT_FILES} 个，范围过大；请指定更具体的子文件夹后重试。")
     if not found:
         return {"imported": 0, "total_found": 0, "message": "该文件夹下未找到 PDF/DOCX/图片"}
     imported = 0
@@ -82,19 +100,21 @@ def import_folder(body: FolderImport, background: BackgroundTasks):
         try:
             shutil.copyfile(p, stored)
         except OSError:
+            log.warning("复制失败，跳过：%s", p)
             continue
         repo.create_contract_with_id(cid, p.name, str(stored), detect_file_type(p.name))
-        background.add_task(ingest_contract, cid)
+        jobs.submit(ingest_contract, cid)
         imported += 1
+    log.info("文件夹导入完成：root=%s found=%d imported=%d", root, len(found), imported)
     return {"imported": imported, "total_found": len(found)}
 
 
 @router.post("/reextract_failed")
-def reextract_failed(background: BackgroundTasks):
+def reextract_failed():
     ids = repo.list_error_contract_ids()
     for cid in ids:
         repo.update_contract(cid, status="new", error=None)
-        background.add_task(ingest_contract, cid)
+        jobs.submit(ingest_contract, cid)
     return {"retried": len(ids)}
 
 
@@ -178,17 +198,58 @@ def _label_finding(f: dict) -> dict:
     return f
 
 
+# 风险审查异步状态(单进程内存即可):contract_id -> running/done/error
+_review_states: dict[str, str] = {}
+_review_lock = threading.Lock()
+
+
+def _set_review_state(cid: str, state: str) -> None:
+    with _review_lock:
+        _review_states[cid] = state
+
+
+def _get_review_state(cid: str) -> str | None:
+    with _review_lock:
+        return _review_states.get(cid)
+
+
+def _run_review_job(cid: str, full_text: str) -> None:
+    try:
+        from backend.llm.review import review_contract
+        findings = review_contract(full_text)
+        repo.replace_findings(cid, findings)
+        _set_review_state(cid, "done")
+    except Exception:  # noqa: BLE001
+        log.exception("风险审查失败：%s", cid)
+        _set_review_state(cid, "error")
+
+
 @router.post("/{cid}/review")
 def review(cid: str):
+    """触发风险审查（后台异步，避免长 HTTP 阻塞）。立即返回 running，前端轮询 review_status。"""
     contract = repo.get_contract(cid)
     if not contract:
         raise HTTPException(404, "合同不存在")
     if contract.get("status") != "ready" or not contract.get("full_text"):
         raise HTTPException(400, "合同尚未就绪，无法审查")
-    from backend.llm.review import review_contract
-    findings = review_contract(contract["full_text"])
-    repo.replace_findings(cid, findings)
-    return {"findings": [_label_finding(f) for f in repo.get_findings(cid)]}
+    if _get_review_state(cid) == "running":
+        return {"status": "running"}
+    _set_review_state(cid, "running")
+    threading.Thread(target=_run_review_job, args=(cid, contract["full_text"]),
+                     name=f"review-{cid[:8]}", daemon=True).start()
+    return {"status": "running"}
+
+
+@router.get("/{cid}/review_status")
+def review_status(cid: str):
+    """查询审查状态;done/idle 时附带当前已存的 findings。"""
+    if not repo.get_contract(cid):
+        raise HTTPException(404, "合同不存在")
+    st = _get_review_state(cid)
+    if st == "running":
+        return {"status": "running"}
+    return {"status": st or "idle",
+            "findings": [_label_finding(f) for f in repo.get_findings(cid)]}
 
 
 @router.get("/{cid}/status")
@@ -242,11 +303,11 @@ def delete_contract(cid: str):
 
 
 @router.post("/{cid}/reextract")
-def reextract(cid: str, background: BackgroundTasks):
+def reextract(cid: str):
     if not repo.get_contract(cid):
         raise HTTPException(404, "合同不存在")
     repo.update_contract(cid, status="new", error=None)
-    background.add_task(ingest_contract, cid)
+    jobs.submit(ingest_contract, cid)
     return {"ok": True}
 
 

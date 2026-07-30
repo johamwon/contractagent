@@ -11,6 +11,7 @@ import lancedb
 from backend.config import LANCEDB_DIR
 from backend.index.chunk import chunk_text
 from backend.index.embed import embed_query, embed_texts
+from backend.sqlsafe import escape_sql_literal
 
 log = logging.getLogger(__name__)
 
@@ -56,7 +57,7 @@ def index_contract(contract_id: str, full_text: str) -> int:
         if tbl is None:
             db.create_table(TABLE, data=records)
         else:
-            tbl.delete(f"contract_id = '{contract_id}'")
+            tbl.delete(f"contract_id = '{escape_sql_literal(contract_id)}'")
             tbl.add(records)
     return len(records)
 
@@ -65,7 +66,7 @@ def delete_contract(contract_id: str) -> None:
     with _lock:
         tbl = _open_table()
         if tbl is not None:
-            tbl.delete(f"contract_id = '{contract_id}'")
+            tbl.delete(f"contract_id = '{escape_sql_literal(contract_id)}'")
 
 
 def search(query: str, contract_id: str | None = None, k: int = 5) -> list[dict]:
@@ -75,7 +76,7 @@ def search(query: str, contract_id: str | None = None, k: int = 5) -> list[dict]
     qv = embed_query(query)
     q = tbl.search(qv)
     if contract_id:
-        q = q.where(f"contract_id = '{contract_id}'", prefilter=True)
+        q = q.where(f"contract_id = '{escape_sql_literal(contract_id)}'", prefilter=True)
     rows = q.limit(k).to_list()
     # 去掉向量本身，保留可读字段
     return [

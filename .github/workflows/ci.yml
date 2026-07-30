@@ -1,0 +1,61 @@
+# ============================================================================
+# CI：语法检查 + 冒烟测试 + 构建「方案B」单文件 exe 安装器
+#
+# 触发：push 到 feat/hardening-tests-llama-server 或 master；对 master 的 PR。
+# 说明：
+#   - lint        : 全量 py_compile，确保无语法错误（无需装重依赖）。
+#   - test        : 在 Ubuntu 上装齐依赖后跑 tests/smoke.py（导入+FastAPI+纯逻辑单测，
+#                   不下载 2GB 大模型）。
+#   - build-exe   : 在 Windows 上用 PyInstaller 冻结成 ContractAgent.exe 并上传产物。
+# ============================================================================
+name: CI
+
+on:
+  push:
+    branches: [feat/hardening-tests-llama-server, master]
+  pull_request:
+    branches: [master]
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 语法编译检查（py_compile）
+        run: python -m compileall -q backend scripts tests packaging setup_gui.py launcher.py
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安装依赖
+        # 注意：llama-cpp-python / paddlepaddle / paddleocr 在后端均为「函数内惰性导入」，
+        # 冒烟测试只导入 backend.main（仅需 requirements.txt 内的 lancedb 等），无需在 CI 装重型原生包。
+        run: |
+          python -m pip install -U pip
+          pip install -r requirements.txt
+      - name: 冒烟测试（不下载大模型）
+        run: python tests/smoke.py
+
+  build-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安装 PyInstaller
+        run: python -m pip install -U pip pyinstaller
+      - name: 构建单文件 exe 安装器（方案B）
+        run: python packaging/build_exe.py
+      - name: 上传 exe 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: ContractAgent-exe
+          path: packaging/dist/ContractAgent.exe

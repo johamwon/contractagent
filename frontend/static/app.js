@@ -20,6 +20,82 @@ const jpost = (p, body) => api(p, { method: "POST", headers: { "Content-Type": "
 const jput = (p, body) => api(p, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
 const jdel = (p) => api(p, { method: "DELETE" });
 
+// ================ 轻量 Modal / Toast（替代原生 alert/confirm/prompt） ================
+(function injectUIStyle() {
+  const css = `
+  .ui-overlay{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;z-index:1000;animation:uiFade .15s}
+  .ui-modal{background:#fff;border-radius:16px;padding:24px;max-width:420px;width:90%;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+  .ui-title{font-weight:700;font-size:1.05rem;margin-bottom:8px;color:#191c1e}
+  .ui-body{color:#434655;font-size:.9rem;line-height:1.6;margin-bottom:16px;white-space:pre-wrap}
+  .ui-input{width:100%;padding:10px 12px;border:1px solid #c3c6d7;border-radius:10px;font-size:.9rem;margin-bottom:16px;box-sizing:border-box}
+  .ui-input:focus{outline:none;border-color:#004ac6;box-shadow:0 0 0 3px rgba(0,74,198,.15)}
+  .ui-actions{display:flex;gap:10px;justify-content:flex-end}
+  .ui-btn{padding:8px 18px;border-radius:10px;font-size:.875rem;font-weight:600;border:1px solid #c3c6d7;background:#fff;color:#434655;cursor:pointer}
+  .ui-btn:hover{background:#f2f4f6}
+  .ui-btn-primary{background:#004ac6;color:#fff;border-color:#004ac6}
+  .ui-btn-primary:hover{filter:brightness(1.1)}
+  #ui-toasts{position:fixed;top:20px;left:50%;transform:translateX(-50%);z-index:1100;display:flex;flex-direction:column;gap:8px;align-items:center}
+  .ui-toast{padding:10px 20px;border-radius:10px;font-size:.875rem;font-weight:500;color:#fff;background:#191c1e;box-shadow:0 8px 24px rgba(0,0,0,.2);opacity:0;transform:translateY(-10px);transition:all .25s}
+  .ui-toast.show{opacity:1;transform:translateY(0)}
+  .ui-toast-success{background:#10B981}.ui-toast-error{background:#EF4444}.ui-toast-info{background:#191c1e}
+  @keyframes uiFade{from{opacity:0}to{opacity:1}}`;
+  const s = document.createElement("style"); s.textContent = css; document.head.appendChild(s);
+})();
+const UI = {
+  _overlay(inner) {
+    const ov = document.createElement("div");
+    ov.className = "ui-overlay";
+    ov.innerHTML = `<div class="ui-modal">${inner}</div>`;
+    document.body.appendChild(ov);
+    return ov;
+  },
+  toast(msg, kind = "info") {
+    let host = document.querySelector("#ui-toasts");
+    if (!host) { host = document.createElement("div"); host.id = "ui-toasts"; document.body.appendChild(host); }
+    const t = document.createElement("div");
+    t.className = "ui-toast ui-toast-" + kind; t.textContent = msg;
+    host.appendChild(t);
+    requestAnimationFrame(() => t.classList.add("show"));
+    setTimeout(() => { t.classList.remove("show"); setTimeout(() => t.remove(), 300); }, 3000);
+  },
+  alert(msg, title = "提示") {
+    return new Promise(resolve => {
+      const ov = UI._overlay(`<h3 class="ui-title">${esc(title)}</h3><p class="ui-body">${esc(msg)}</p>
+        <div class="ui-actions"><button class="ui-btn ui-btn-primary" data-ok>确定</button></div>`);
+      const close = () => { ov.remove(); resolve(); };
+      ov.querySelector("[data-ok]").onclick = close;
+      ov.onclick = e => { if (e.target === ov) close(); };
+    });
+  },
+  confirm(msg, title = "确认") {
+    return new Promise(resolve => {
+      const ov = UI._overlay(`<h3 class="ui-title">${esc(title)}</h3><p class="ui-body">${esc(msg)}</p>
+        <div class="ui-actions"><button class="ui-btn" data-cancel>取消</button><button class="ui-btn ui-btn-primary" data-ok>确定</button></div>`);
+      const done = v => { ov.remove(); resolve(v); };
+      ov.querySelector("[data-ok]").onclick = () => done(true);
+      ov.querySelector("[data-cancel]").onclick = () => done(false);
+      ov.onclick = e => { if (e.target === ov) done(false); };
+    });
+  },
+  prompt(msg, def = "", title = "输入") {
+    return new Promise(resolve => {
+      const ov = UI._overlay(`<h3 class="ui-title">${esc(title)}</h3><p class="ui-body">${esc(msg)}</p>
+        <input class="ui-input" value="${esc(def)}">
+        <div class="ui-actions"><button class="ui-btn" data-cancel>取消</button><button class="ui-btn ui-btn-primary" data-ok>确定</button></div>`);
+      const inp = ov.querySelector(".ui-input"); inp.focus(); inp.select();
+      const done = v => { ov.remove(); resolve(v); };
+      ov.querySelector("[data-ok]").onclick = () => done(inp.value);
+      ov.querySelector("[data-cancel]").onclick = () => done(null);
+      inp.addEventListener("keydown", e => { if (e.key === "Enter") done(inp.value); if (e.key === "Escape") done(null); });
+      ov.onclick = e => { if (e.target === ov) done(null); };
+    });
+  },
+};
+const confirmDialog = (msg, title) => UI.confirm(msg, title);
+const alertDialog = (msg, title) => UI.alert(msg, title);
+const promptDialog = (msg, def, title) => UI.prompt(msg, def, title);
+const toast = (msg, kind) => UI.toast(msg, kind);
+
 const STATUS_CN = { new: "排队中", parsing: "解析中", extracting: "抽取中", indexing: "索引中", ready: "就绪", error: "失败" };
 const isProcessing = (s) => ["new", "parsing", "extracting", "indexing"].includes(s);
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
@@ -119,6 +195,24 @@ function renderCurrentView() {
   if (viewMode === "table") renderLedger(rows); else renderCards(rows);
 }
 
+function progressPct(status, progress) {
+  if (status === "ready") return 100;
+  if (status === "error") return null;
+  if (status === "new") return 5;
+  if (status === "extracting") return 60;
+  if (status === "indexing") return 85;
+  if (status === "parsing") {
+    const m = (progress || "").match(/第\s*(\d+)\s*\/\s*(\d+)\s*页/);
+    if (m && +m[2] > 0) return Math.min(55, 20 + Math.round(35 * (+m[1]) / (+m[2])));
+    return 25;
+  }
+  return 10;
+}
+function progressBarHtml(c) {
+  const p = progressPct(c.status, c.progress);
+  if (p === null) return "";
+  return `<div style="height:5px;background:#e6e8ea;border-radius:3px;overflow:hidden;margin-top:4px"><div style="height:100%;width:${p}%;background:#3B82F6;border-radius:3px;transition:width .4s ease"></div></div>`;
+}
 function statusPill(c) {
   if (c.status === "ready")
     return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-green/10 text-success-green text-xs font-bold"><span class="w-1.5 h-1.5 rounded-full bg-success-green"></span>就绪</span>`;
@@ -147,8 +241,8 @@ function renderLedger(rows) {
         <tr data-id="${c.id}" class="hover:bg-primary/5 cursor-pointer group transition-colors">
           <td class="px-5 py-3"><div class="flex items-center gap-3">
             ${c.status === "error" ? icon("error", "text-error-red") : isProcessing(c.status) ? `<span class="spinner"></span>` : icon("file", "text-outline group-hover:text-primary")}
-            <div><div class="font-medium text-on-surface">${esc(c.title || c.original_filename)}</div>
-              ${isProcessing(c.status) && c.progress ? `<div class="text-xs text-processing-blue">${esc(c.progress)}</div>` : ""}</div></div></td>
+            <div class="min-w-0 flex-1"><div class="font-medium text-on-surface">${esc(c.title || c.original_filename)}</div>
+              ${isProcessing(c.status) ? `<div class="text-xs text-processing-blue">${esc(c.progress || STATUS_CN[c.status])}</div>${progressBarHtml(c)}` : ""}</div></div></td>
           <td class="px-5 py-3 text-sm text-on-surface-variant">${esc(c.party_a) || "—"}</td>
           <td class="px-5 py-3 text-sm text-on-surface-variant">${esc(c.party_b) || "—"}</td>
           <td class="px-5 py-3 text-sm">${expiryCell(c)}</td>
@@ -188,7 +282,7 @@ $("#retryFailedBtn").onclick = async () => {
   loadContracts();
 };
 $("#folderImportBtn").onclick = async () => {
-  const path = prompt("输入要导入的本机文件夹路径（递归导入其中所有 PDF/Word/图片）：");
+  const path = await promptDialog("输入要导入的本机文件夹路径（递归导入其中所有 PDF/Word/图片）：", "", "导入文件夹");
   if (!path) return;
   $("#uploadHint").innerHTML = `<span class="spinner"></span> 扫描并导入 ${esc(path)} …`;
   Bot.think("我去这个文件夹里把合同都收进来…");
@@ -229,7 +323,7 @@ $("#semanticBtn").onclick = async () => {
 };
 
 // ================ 合同详情（Tab + 文档高亮视图） ================
-let curContract = null, curText = "", detailPoll = null, DOC_PAGES = [], chatLog = [], docZoom = 100;
+let curContract = null, curText = "", detailPoll = null, DOC_PAGES = [], chatLog = [], docZoom = 100, reviewTimer = null;
 
 function switchDetailTab(name) {
   $$(".dtab").forEach(b => b.classList.toggle("active", b.dataset.dtab === name));
@@ -242,7 +336,7 @@ $("#docZoomOut").onclick = () => { docZoom = Math.max(70, docZoom - 10); applyZo
 function applyZoom() { $("#docViewer").style.fontSize = (14 * docZoom / 100) + "px"; $("#docZoom").textContent = docZoom + "%"; }
 
 async function openDetail(cid) {
-  showOnly("detail"); $("#pageTitle").textContent = "合同详情"; clearTimeout(detailPoll);
+  showOnly("detail"); $("#pageTitle").textContent = "合同详情"; clearTimeout(detailPoll); clearTimeout(reviewTimer);
   const data = await api(`/api/contracts/${cid}`);
   curContract = data.contract; const c = data.contract;
   $("#docDownload").href = `/api/contracts/${cid}/file`;
@@ -257,7 +351,7 @@ async function openDetail(cid) {
   switchDetailTab("fields"); chatGreeting();
 
   if (isProcessing(c.status)) {
-    $("#fieldsBox").innerHTML = procCard(c.progress);
+    $("#fieldsBox").innerHTML = procCard(c);
     $("#nodesBox").innerHTML = ""; $("#reviewBox").innerHTML = "";
     $("#docViewer").innerHTML = `<div class="docpage"><div class="docpage-body text-on-surface-variant">小契正在读这份合同…<br><span id="procText"><span class="spinner"></span> ${esc(c.progress || "")}</span></div></div>`;
     Bot.think("小契正在处理：" + (c.progress || "…")); detailPoll = setTimeout(() => pollDetail(cid), 2500); return;
@@ -270,10 +364,11 @@ async function openDetail(cid) {
   if (c.status === "ready") { const t = await api(`/api/contracts/${cid}/text`); curText = t.full_text || ""; }
   renderDocViewer(curText, data.fields); animateOcrBar();
 }
-const procCard = (p) => `<div class="flex gap-3 items-start bg-primary/5 border border-primary/20 rounded-xl p-4">
-  <div class="text-3xl animate-bounce">🤖</div><div><div class="font-bold">小契正在处理…</div>
-  <div id="procText" class="text-primary text-sm mt-1 flex items-center gap-2"><span class="spinner"></span> ${esc(p || "准备中…")}</div>
-  <div class="text-xs text-on-surface-variant mt-1">扫描件 OCR 较慢，请耐心等我读完～</div></div></div>`;
+const procCard = (c) => { const p = progressPct(c.status, c.progress); return `<div class="flex gap-3 items-start bg-primary/5 border border-primary/20 rounded-xl p-4">
+  <div class="text-3xl animate-bounce">🤖</div><div class="flex-1"><div class="font-bold">小契正在处理…</div>
+  <div id="procText" class="text-primary text-sm mt-1 flex items-center gap-2"><span class="spinner"></span> ${esc(c.progress || "准备中…")}</div>
+  <div style="height:6px;background:#e6e8ea;border-radius:3px;overflow:hidden;margin-top:8px;max-width:280px"><div id="procBar" style="height:100%;width:${p ?? 5}%;background:#3B82F6;border-radius:3px;transition:width .4s ease"></div></div>
+  <div class="text-xs text-on-surface-variant mt-1">扫描件 OCR 较慢，请耐心等我读完～</div></div></div>`; };
 function animateOcrBar() { const b = $("#ocrBar"); if (!b) return; b.style.opacity = "1"; b.style.width = "0"; requestAnimationFrame(() => { b.style.width = "100%"; }); setTimeout(() => { b.style.opacity = "0"; }, 1100); }
 
 async function pollDetail(cid) {
@@ -281,6 +376,7 @@ async function pollDetail(cid) {
     const s = await api(`/api/contracts/${cid}/status`);
     if (isProcessing(s.status)) {
       const pt = $("#procText"); if (pt) pt.innerHTML = `<span class="spinner"></span> ${esc(s.progress || "处理中…")}`;
+      const pb = $("#procBar"); if (pb) { const pct = progressPct(s.status, s.progress); if (pct !== null) pb.style.width = pct + "%"; }
       Bot.think("小契正在处理：" + (s.progress || "…")); detailPoll = setTimeout(() => pollDetail(cid), 2500);
     } else { Bot[s.status === "ready" ? "happy" : "sad"](s.status === "ready" ? "这份合同我看完啦～" : "这份没能读出来，可能是加密件"); openDetail(cid); }
   } catch (e) { detailPoll = setTimeout(() => pollDetail(cid), 3000); }
@@ -382,7 +478,7 @@ async function setNodeDate(id, val, cid) { await jput(`/api/nodes/${id}`, { node
 async function confirmNode(id, cid) { await jpost(`/api/nodes/${id}/confirm`); Bot.happy("好，这个节点纳入提醒了～"); openDetail(cid); }
 async function confirmAllNodes(cid) { await jpost("/api/nodes/confirm_all", { contract_id: cid }); Bot.happy("都确认啦，我会盯着这些日子～"); openDetail(cid); }
 async function reextract(cid) { Bot.think("好，我重新仔细读一遍这份合同…"); _wasProc = true; await jpost(`/api/contracts/${cid}/reextract`); showView("contracts"); }
-async function delContract(cid) { if (!confirm("确认删除该合同及其所有数据？")) return; await jdel(`/api/contracts/${cid}`); showView("contracts"); }
+async function delContract(cid) { if (!(await confirmDialog("确认删除该合同及其所有数据？", "删除合同"))) return; await jdel(`/api/contracts/${cid}`); showView("contracts"); }
 
 // ---- 对话式问答 ----
 function chatGreeting() { chatLog = [{ role: "bot", text: "你好，我是小契。关于这份合同你想了解什么？我可以帮你解读条款、分析风险。" }]; renderChat(); }
@@ -398,14 +494,19 @@ $("#qaInput").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shi
 async function doQA() {
   if (!curContract) return; const q = $("#qaInput").value.trim(); if (!q) return;
   $("#qaInput").value = "";
-  chatLog.push({ role: "me", text: q }); chatLog.push({ role: "bot", text: "…思考中（CPU 推理，请稍候）" }); renderChat();
+  chatLog.push({ role: "me", text: q });
+  const botIdx = chatLog.push({ role: "bot", text: "…思考中（CPU 推理，请稍候）" }) - 1;
+  renderChat();
   Bot.think("让我在这份合同里找找…");
+  const t0 = Date.now();
+  const tick = setInterval(() => { chatLog[botIdx].text = `…思考中（CPU 推理，已 ${Math.round((Date.now() - t0) / 1000)}s）`; renderChat(); }, 1000);
   try {
     const r = await jpost(`/api/contracts/${curContract.id}/qa`, { question: q });
+    clearInterval(tick);
     const pages = r.sources?.length ? [...new Set(r.sources.map(s => s.page))].join("、") : "";
-    chatLog[chatLog.length - 1] = { role: "bot", text: r.answer + (pages ? `\n（参考第 ${pages} 页）` : "") };
+    chatLog[botIdx] = { role: "bot", text: r.answer + (pages ? `\n（参考第 ${pages} 页）` : "") };
     renderChat(); Bot.happy("我找到了，看看对不对～");
-  } catch (err) { chatLog[chatLog.length - 1] = { role: "bot", text: "抱歉，没答上来：" + err.message }; renderChat(); Bot.sad("这个问题我没答上来"); }
+  } catch (err) { clearInterval(tick); chatLog[botIdx] = { role: "bot", text: "抱歉，没答上来：" + err.message }; renderChat(); Bot.sad("这个问题我没答上来"); }
 }
 
 // ---- 风险审查（卡片） ----
@@ -425,19 +526,39 @@ function findingsHtml(findings) {
 }
 function bindFindingSrc() { $$("#reviewBox .srclink").forEach(s => s.onclick = () => locateOffset(parseInt(s.dataset.s))); }
 function renderReview(cid, findings) {
-  $("#reviewBtn").onclick = () => runReview(cid);
+  $("#reviewBtn").onclick = async () => {
+    if (findings.length && !(await confirmDialog("已有审查结果，重新运行将覆盖现有结果。确认重新审查？"))) return;
+    runReview(cid);
+  };
   $("#reviewBox").innerHTML = findings.length ? findingsHtml(findings) : `<p class="text-sm text-on-surface-variant">尚未审查。点「运行审查」做缺失条款检查 + AI 风险标注。</p>`;
   bindFindingSrc();
 }
 async function runReview(cid) {
   const box = $("#reviewBox");
-  box.innerHTML = `<p class="text-sm text-on-surface-variant"><span class="spinner"></span> 审查中（CPU 推理，约 2–3 分钟，请稍候）…</p>`;
+  box.innerHTML = `<p class="text-sm text-on-surface-variant"><span class="spinner"></span> 审查中（CPU 推理，请稍候）…</p>`;
   Bot.think("我在逐条审查风险，要花几分钟，别急～");
   try {
-    const r = await jpost(`/api/contracts/${cid}/review`);
-    box.innerHTML = r.findings.length ? findingsHtml(r.findings) : `<p class="text-sm text-on-surface-variant">未发现明显风险或缺失条款。</p>`;
-    bindFindingSrc(); Bot.happy(r.findings.length ? `审查完啦，标出 ${r.findings.length} 处要注意～` : "审查完啦，没发现明显风险～");
+    await jpost(`/api/contracts/${cid}/review`);   // 触发后台审查，立即返回
+    pollReview(cid, Date.now());
   } catch (err) { box.innerHTML = `<p class="text-sm text-on-surface-variant">审查失败：${esc(err.message)}</p>`; Bot.sad("审查中断了"); }
+}
+async function pollReview(cid, startedAt) {
+  clearTimeout(reviewTimer);
+  let r;
+  try { r = await api(`/api/contracts/${cid}/review_status`); }
+  catch (e) { reviewTimer = setTimeout(() => pollReview(cid, startedAt), 3000); return; }
+  const box = $("#reviewBox");
+  if (r.status === "running") {
+    const sec = Math.round((Date.now() - startedAt) / 1000);
+    box.innerHTML = `<p class="text-sm text-on-surface-variant"><span class="spinner"></span> 审查中（CPU 推理，已 ${sec}s，通常 1–3 分钟）…</p>`;
+    reviewTimer = setTimeout(() => pollReview(cid, startedAt), 2000);
+  } else if (r.status === "error") {
+    box.innerHTML = `<p class="text-sm text-on-surface-variant">审查失败，请重试。</p>`; Bot.sad("审查中断了");
+  } else {
+    const fs = r.findings || [];
+    box.innerHTML = fs.length ? findingsHtml(fs) : `<p class="text-sm text-on-surface-variant">未发现明显风险或缺失条款。</p>`;
+    bindFindingSrc(); Bot.happy(fs.length ? `审查完啦，标出 ${fs.length} 处要注意～` : "审查完啦，没发现明显风险～");
+  }
 }
 
 // ================ 提醒看板 ================
@@ -518,7 +639,7 @@ function renderInsight(items, pending) {
 
 async function confirmNodeDash(id) { await jpost(`/api/nodes/${id}/confirm`); Bot.happy("确认啦～"); loadDashboard(); }
 async function editNodeDate(id) {
-  const v = prompt("修改节点日期（格式 YYYY-MM-DD，留空表示待定）：");
+  const v = await promptDialog("修改节点日期（格式 YYYY-MM-DD，留空表示待定）：", "", "修改日期");
   if (v === null) return;
   await jput(`/api/nodes/${id}`, { node_date: v.trim() }); Bot.happy("日期改好啦～"); loadDashboard();
 }
@@ -571,7 +692,7 @@ async function loadSystem() {
   $("#tierSel").onchange = async () => {
     const tier = $("#tierSel").value; const r = await jpost("/api/system/model_tier", { tier });
     Bot.happy("模型档位切好啦～");
-    if (!r.model_ready) alert("已切换，但该档位模型未下载，请先运行 download_model.py --tier " + tier);
+    if (!r.model_ready) alertDialog("已切换，但该档位模型未下载，请先运行 download_model.py --tier " + tier, "模型未下载");
     loadSystem();
   };
   $("#threadSlider").oninput = () => { $("#threadCount").textContent = $("#threadSlider").value + " 线程"; };
@@ -604,22 +725,22 @@ function toggleChannelCard(type) {
 }
 async function saveChannel(type) {
   const url = chField(type, "url").value.trim();
-  if (!url) { alert("请填写 Webhook URL"); return; }
+  if (!url) { toast("请填写 Webhook URL", "error"); return; }
   await jpost("/api/channels", { type, name: chField(type, "name").value.trim(), webhook_url: url, secret: chField(type, "secret").value.trim() || null });
   chField(type, "url").value = ""; chField(type, "name").value = ""; chField(type, "secret").value = "";
   Bot.happy("渠道加好啦～"); loadChannels();
 }
 async function testChannelRaw(type) {
   const url = chField(type, "url").value.trim();
-  if (!url) { alert("请先填写 Webhook URL 再测试"); return; }
-  try { const r = await jpost("/api/channels/test_raw", { type, webhook_url: url, secret: chField(type, "secret").value.trim() || null }); alert(r.ok ? "测试发送成功 ✅" : "发送失败：" + r.detail); }
-  catch (err) { alert("失败：" + err.message); }
+  if (!url) { toast("请先填写 Webhook URL 再测试", "error"); return; }
+  try { const r = await jpost("/api/channels/test_raw", { type, webhook_url: url, secret: chField(type, "secret").value.trim() || null }); toast(r.ok ? "测试发送成功 ✅" : "发送失败：" + r.detail, r.ok ? "success" : "error"); }
+  catch (err) { toast("失败：" + err.message, "error"); }
 }
 async function toggleCh(id, on) { await jput(`/api/channels/${id}`, { enabled: on }); }
-async function delCh(id) { if (confirm("删除该渠道？")) { await jdel(`/api/channels/${id}`); loadChannels(); } }
+async function delCh(id) { if (await confirmDialog("删除该渠道？", "删除渠道")) { await jdel(`/api/channels/${id}`); loadChannels(); } }
 async function testCh(id) {
-  try { const r = await jpost(`/api/channels/${id}/test`); alert(r.ok ? "测试发送成功 ✅" : "发送失败：" + r.detail); }
-  catch (err) { alert("失败：" + err.message); }
+  try { const r = await jpost(`/api/channels/${id}/test`); toast(r.ok ? "测试发送成功 ✅" : "发送失败：" + r.detail, r.ok ? "success" : "error"); }
+  catch (err) { toast("失败：" + err.message, "error"); }
 }
 $("#settingsSave").onclick = async () => {
   const sl = $("#threadSlider"), btn = $("#settingsSave");

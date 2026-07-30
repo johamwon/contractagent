@@ -15,6 +15,8 @@ router = APIRouter(prefix="/api/system", tags=["system"])
 @router.get("")
 def status():
     tier = repo.get_setting("model_tier", settings.model_tier)
+    model_label = (f"llama-server（{settings.llm_server_url}）" if settings.llm_server_url
+                   else MODEL_REGISTRY[tier]["label"])
     # OCR 可用性（不强制初始化重模型，仅探测可导入）
     try:
         import importlib.util
@@ -23,7 +25,7 @@ def status():
         ocr_installed = False
     return {
         "model_tier": tier,
-        "model_label": MODEL_REGISTRY[tier]["label"],
+        "model_label": model_label,
         "model_ready": engine_ready(),
         "tiers": {k: v["label"] for k, v in MODEL_REGISTRY.items()},
         "ocr_installed": ocr_installed,

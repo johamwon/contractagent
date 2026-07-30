@@ -9,10 +9,12 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from backend import jobs
 from backend.api import contracts, reminders, system
+from backend.authz import is_authorized
 from backend.config import BASE_DIR, settings
 from backend.reminder.scheduler import shutdown_scheduler, start_scheduler
 from backend.runtime import load_overrides
@@ -31,10 +33,12 @@ FRONTEND = BASE_DIR / "frontend"
 async def lifespan(app: FastAPI):
     init_db()
     load_overrides()
+    jobs.start_worker()
     start_scheduler()
     log.info("合同管理 Agent 已启动 → http://%s:%d", settings.host, settings.port)
     yield
     shutdown_scheduler()
+    jobs.stop_worker()
 
 
 app = FastAPI(title="合同管理 Agent", version="0.1.0", lifespan=lifespan)
@@ -47,6 +51,18 @@ async def no_cache_static(request, call_next):
     if request.url.path.startswith("/static") or request.url.path == "/":
         resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     return resp
+
+
+@app.middleware("http")
+async def access_guard(request, call_next):
+    """访问控制:本机始终放行；非本机需 access token，否则 401（防误绑 0.0.0.0 暴露）。"""
+    client = request.client.host if request.client else ""
+    provided = request.headers.get("X-Access-Token") or request.query_params.get("token")
+    if not is_authorized(client, settings.access_token, provided):
+        return JSONResponse(
+            {"detail": "未授权：非本机访问需配置并携带 access token（CA_ACCESS_TOKEN）。"},
+            status_code=401)
+    return await call_next(request)
 
 
 app.include_router(contracts.router)

@@ -168,9 +168,13 @@
             <option value="created">按导入时间</option><option value="expiry">按到期日</option>
             <option value="amount">按金额</option><option value="title">按名称</option>
           </select>
-          <div class="seg ml-auto inline-flex rounded-lg overflow-hidden border border-outline-variant">
-            <button id="viewTable" class="seg-btn px-3 py-2 text-sm">台账</button>
-            <button id="viewCards" class="seg-btn px-3 py-2 text-sm">卡片</button>
+          <div class="ml-auto flex items-center gap-2">
+            <button id="exportXlsxBtn" class="border border-outline-variant text-on-surface-variant px-3 py-2 rounded-lg flex items-center gap-1.5 hover:bg-surface-container transition-all text-sm" title="导出 Excel 台账"><svg class="ic"><use href="#i-grid"/></svg>Excel</button>
+            <button id="exportCsvBtn" class="border border-outline-variant text-on-surface-variant px-3 py-2 rounded-lg flex items-center gap-1.5 hover:bg-surface-container transition-all text-sm" title="导出 CSV 台账"><svg class="ic"><use href="#i-download"/></svg>CSV</button>
+            <div class="seg inline-flex rounded-lg overflow-hidden border border-outline-variant">
+              <button id="viewTable" class="seg-btn px-3 py-2 text-sm">台账</button>
+              <button id="viewCards" class="seg-btn px-3 py-2 text-sm">卡片</button>
+            </div>
           </div>
         </section>
 
@@ -378,8 +382,6 @@
 
   <!-- ===== 悬浮操作 ===== -->
   <div class="fixed bottom-8 right-8 flex flex-col gap-3 z-40">
-    <button id="exportXlsxBtn" class="fab" title="导出 Excel"><svg class="ic"><use href="#i-grid"/></svg></button>
-    <button id="exportCsvBtn" class="fab" title="导出 CSV"><svg class="ic"><use href="#i-download"/></svg></button>
     <button id="retryFailedBtn" class="fab fab-danger" title="重试失败任务"><svg class="ic"><use href="#i-refresh"/></svg></button>
   </div>
 
