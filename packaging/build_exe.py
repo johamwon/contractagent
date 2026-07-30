@@ -126,6 +126,11 @@ def _run_pyinstaller() -> None:
         "--onefile",
         "--windowed",
         "--name", "ContractAgent",
+        # setup_exe.py 顶层 import setup_gui（位于项目根），必须把项目根加入分析路径
+        # 并显式声明 hidden-import，否则 setup_gui 不会被冻结进 exe，运行时报
+        # ModuleNotFoundError: No module named 'setup_gui'。
+        f"--paths={ROOT}",
+        "--hidden-import=setup_gui",
         f"--distpath={out}",
         f"--workpath={work}",
         f"--add-data={BUNDLE};_bundle",

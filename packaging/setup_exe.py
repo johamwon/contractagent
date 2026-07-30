@@ -23,16 +23,22 @@ import tkinter as tk
 import zipfile
 from pathlib import Path
 
-# 让 setup_exe 能 import 到项目根的 setup_gui.py
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
-
-import setup_gui  # noqa: E402
-
+# 让 setup_exe 能 import 到 setup_gui：
+#   - 冻结后：setup_gui 已被 PyInstaller 打进 exe（见 build_exe.py 的 --hidden-import），
+#     同时把内置 _bundle/app_src 加进 sys.path 作为兜底；
+#   - 开发/调试：直接用项目根的 setup_gui.py。
 FROZEN = getattr(sys, "frozen", False)
 BASE = Path(sys._MEIPASS) if FROZEN else Path(__file__).resolve().parent
 BUNDLE = BASE / "_bundle"                       # 冻结后内置的资源目录
+
+if FROZEN:
+    sys.path.insert(0, str(BUNDLE / "app_src"))
+else:
+    PROJECT_ROOT = Path(__file__).resolve().parent.parent
+    if str(PROJECT_ROOT) not in sys.path:
+        sys.path.insert(0, str(PROJECT_ROOT))
+
+import setup_gui  # noqa: E402
 
 LOCAL = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local")))
 TARGET = LOCAL / "ContractAgent"                # 持久化安装根目录
