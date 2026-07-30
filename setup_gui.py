@@ -4,7 +4,7 @@
 
 用「系统 Python」双击/pyw 运行本文件，依次完成：
   1) 检查 Python 3.10+   2) 创建虚拟环境 .venv   3) 安装基础依赖
-  4) 安装 llama-cpp-python（CPU）   5) 安装 PaddleOCR（CPU）
+  4) 下载 llama-server.exe（预编译，无需编译器）   5) 安装 PaddleOCR（CPU）
   6) 下载本地模型（约 2GB，窗口内显示日志）   7) 预热中文向量模型
 全程在窗口中显示进度与日志，不使用黑框控制台。
 """
@@ -46,7 +46,7 @@ STEPS = [
     ("检查运行环境", "step_check_python"),
     ("准备 Python 环境", "step_make_venv"),
     ("安装基础依赖", "step_pip_base"),
-    ("安装本地推理引擎 llama-cpp-python", "step_pip_llama"),
+    ("下载 llama-server.exe 推理服务", "step_download_server"),
     ("安装 OCR（PaddlePaddle / CPU）", "step_pip_paddle"),
     ("下载本地模型（约 2GB）", "step_download_model"),
     ("预热中文向量模型 bge", "step_warm_embed"),
@@ -215,13 +215,18 @@ class Installer:
         self.run([str(PY), "-m", "pip", "install", "--upgrade", "pip"], warn_only=True)
         return self.run([str(PY), "-m", "pip", "install", "-r", "requirements.txt"])
 
-    def step_pip_llama(self) -> bool:
-        ok = self.run([str(PY), "-m", "pip", "install", "--upgrade", "llama-cpp-python",
-                       "--extra-index-url", "https://abetlen.github.io/llama-cpp-python/whl/cpu"],
-                      warn_only=True)
+    def step_download_server(self) -> bool:
+        self.log("下载 llama-server.exe · 预编译推理服务（GitHub Releases）…")
+        script = APP_DIR / "scripts" / "download_server.py"
+        if not script.exists():
+            self.log(f"未找到脚本：{script}")
+            self.log("⚠ 推理服务将不可用")
+            return True  # 允许继续
+
+        ok = self.run([str(PY), str(script)])
         if not ok:
-            self.log("⚠ llama-cpp-python 安装失败；可在设置里改用『外部 llama-server』模式。")
-        return True
+            self.log("⚠ llama-server 下载失败，启动时将自动重试")
+        return ok
 
     def step_pip_paddle(self) -> bool:
         self.run([str(PY), "-m", "pip", "install", "paddlepaddle",
@@ -233,12 +238,20 @@ class Installer:
     def step_download_model(self) -> bool:
         tier = self.tier_var.get()
         model_path = APP_DIR / "data" / "models" / MODEL_FILES[tier]
+        # 检查是否是有效的 GGUF 文件（魔数校验）
         if model_path.exists():
-            self.log(f"模型（{tier}）已存在，跳过下载。")
-            self._write_model_tier(tier)
-            return True
+            try:
+                with model_path.open("rb") as f:
+                    if f.read(4) == b"GGUF":
+                        self.log(f"模型（{tier}）已存在，跳过下载。")
+                        self._write_model_tier(tier)
+                        return True
+                self.log(f"模型文件无效（非 GGUF 或已损坏），重新下载：{model_path.name}")
+                model_path.unlink()
+            except OSError:
+                pass
         self.log(f"开始下载本地模型（{tier}，约 2GB，请耐心等待）...")
-        ok = self.run([str(PY), "scripts/download_model.py", "--tier", tier])
+        ok = self.run([str(PY), str(APP_DIR / "scripts" / "download_model.py"), "--tier", tier])
         if ok:
             self._write_model_tier(tier)
         return ok
